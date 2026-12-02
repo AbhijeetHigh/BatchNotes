@@ -1,0 +1,4 @@
+backend/out/
+backend/data/
+backend/uploads/
+.env
