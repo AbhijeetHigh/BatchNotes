@@ -4,9 +4,17 @@ import com.batchnotes.config.AppConfig;
 import com.batchnotes.model.SessionToken;
 import com.batchnotes.model.Student;
 import com.batchnotes.store.FileDataStore;
+import com.batchnotes.util.JsonUtil;
 import com.batchnotes.util.PasswordUtil;
 
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
@@ -15,16 +23,36 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Handles student authentication, Google post-login onboarding, unique Student ID
- * validation, and profile updates backed by FileDataStore.
+ * Handles student authentication, Google OAuth token verification, Google
+ * post-login onboarding, unique Student ID validation, and profile updates.
  */
 public final class AuthService {
 
+    private final AppConfig config;
     private final FileDataStore store;
     private final SecureRandom rng = new SecureRandom();
+    private volatile HttpClient httpClient;
 
     public AuthService(FileDataStore store) {
+        this(null, store);
+    }
+
+    public AuthService(AppConfig config, FileDataStore store) {
+        this.config = config;
         this.store = store;
+    }
+
+    private HttpClient getHttpClient() {
+        if (httpClient == null) {
+            synchronized (this) {
+                if (httpClient == null) {
+                    httpClient = HttpClient.newBuilder()
+                            .connectTimeout(Duration.ofSeconds(10))
+                            .build();
+                }
+            }
+        }
+        return httpClient;
     }
 
     public static final class ServiceResult {
@@ -136,13 +164,66 @@ public final class AuthService {
         }
     }
 
+    public ServiceResult googleSignInWithIdToken(String idToken) {
+        if (config == null || !config.hasGoogleOAuth()) {
+            return ServiceResult.fail(400, "Google OAuth Client ID is not configured on the backend.");
+        }
+        String token = trim(idToken);
+        if (token.isEmpty()) {
+            return ServiceResult.fail(400, "Missing Google ID token.");
+        }
+
+        try {
+            String url = "https://oauth2.googleapis.com/tokeninfo?id_token="
+                    + URLEncoder.encode(token, StandardCharsets.UTF_8);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(10))
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = getHttpClient().send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) {
+                return ServiceResult.fail(401, "Google ID token verification failed.");
+            }
+
+            Map<String, Object> claims = JsonUtil.parseObject(resp.body());
+            String aud = JsonUtil.asString(claims, "aud");
+            String email = normalizeEmail(JsonUtil.asString(claims, "email"));
+            boolean emailVerified = "true".equalsIgnoreCase(JsonUtil.asString(claims, "email_verified"))
+                    || Boolean.TRUE.equals(claims.get("email_verified"));
+            String name = trim(JsonUtil.asString(claims, "name"));
+
+            if (!config.getGoogleClientId().equals(aud)) {
+                return ServiceResult.fail(401, "Google token audience does not match this app's Client ID.");
+            }
+            if (!emailVerified || !isValidEmail(email)) {
+                return ServiceResult.fail(401, "Google account email is missing or unverified.");
+            }
+            if (name.isEmpty()) {
+                int at = email.indexOf('@');
+                name = at > 0 ? email.substring(0, at) : "Student";
+            }
+
+            return upsertGoogleUser(name, email);
+        } catch (Exception e) {
+            return ServiceResult.fail(502, "Could not verify Google token with Google servers.");
+        }
+    }
+
     public ServiceResult googleSignIn(String name, String email) {
+        if (config != null && config.hasGoogleOAuth()) {
+            return ServiceResult.fail(401, "Prototype Google login is disabled while GOOGLE_CLIENT_ID is active.");
+        }
         String cleanName = trim(name);
         String cleanEmail = normalizeEmail(email);
 
         if (cleanName.isEmpty()) return ServiceResult.fail(400, "Please enter your Google display name.");
         if (!isValidEmail(cleanEmail)) return ServiceResult.fail(400, "Please enter a valid Google email.");
 
+        return upsertGoogleUser(cleanName, cleanEmail);
+    }
+
+    private ServiceResult upsertGoogleUser(String cleanName, String cleanEmail) {
         synchronized (store.getLock()) {
             List<Student> users = store.loadUsers();
             Student existing = null;

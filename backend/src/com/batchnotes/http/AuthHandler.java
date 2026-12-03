@@ -1,5 +1,6 @@
 package com.batchnotes.http;
 
+import com.batchnotes.config.AppConfig;
 import com.batchnotes.model.Student;
 import com.batchnotes.service.AuthService;
 import com.batchnotes.util.JsonUtil;
@@ -15,9 +16,11 @@ import java.util.Map;
  */
 public final class AuthHandler implements HttpHandler {
 
+    private final AppConfig config;
     private final AuthService authService;
 
-    public AuthHandler(AuthService authService) {
+    public AuthHandler(AppConfig config, AuthService authService) {
+        this.config = config;
         this.authService = authService;
     }
 
@@ -29,6 +32,14 @@ public final class AuthHandler implements HttpHandler {
         String method = exchange.getRequestMethod().toUpperCase();
 
         try {
+            if (path.endsWith("/config") && "GET".equals(method)) {
+                Map<String, Object> res = new LinkedHashMap<>();
+                res.put("ok", true);
+                res.put("googleOAuthEnabled", config != null && config.hasGoogleOAuth());
+                res.put("googleClientId", config != null ? config.getGoogleClientId() : "");
+                HttpSupport.sendJson(exchange, 200, res);
+                return;
+            }
             if (path.endsWith("/register") && "POST".equals(method)) {
                 Map<String, Object> body = HttpSupport.readJsonBody(exchange);
                 AuthService.ServiceResult res = authService.registerWithEmail(
@@ -54,10 +65,13 @@ public final class AuthHandler implements HttpHandler {
 
             if (path.endsWith("/google") && "POST".equals(method)) {
                 Map<String, Object> body = HttpSupport.readJsonBody(exchange);
-                AuthService.ServiceResult res = authService.googleSignIn(
-                        JsonUtil.asString(body, "name"),
-                        JsonUtil.asString(body, "email")
-                );
+                String idToken = JsonUtil.asString(body, "idToken");
+                AuthService.ServiceResult res = !idToken.isBlank()
+                        ? authService.googleSignInWithIdToken(idToken)
+                        : authService.googleSignIn(
+                                JsonUtil.asString(body, "name"),
+                                JsonUtil.asString(body, "email")
+                        );
                 HttpSupport.sendServiceResult(exchange, res);
                 return;
             }

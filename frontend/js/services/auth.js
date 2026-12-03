@@ -85,6 +85,28 @@
     getToken: getToken
   };
 
+  async function getAuthConfig() {
+    var res = await apiRequest('/auth/config');
+    if (!res.ok) {
+      return { googleOAuthEnabled: false, googleClientId: '' };
+    }
+    return {
+      googleOAuthEnabled: Boolean(res.googleOAuthEnabled),
+      googleClientId: res.googleClientId || ''
+    };
+  }
+
+  async function signInWithGoogleIdToken(idToken) {
+    var res = await apiRequest('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ idToken: idToken })
+    });
+    if (res.ok) {
+      saveAuth(res.token, res.user);
+    }
+    return res;
+  }
+
   async function signInWithGooglePrototype(payload) {
     var res = await apiRequest('/auth/google', {
       method: 'POST',
@@ -186,7 +208,9 @@
   BatchNotes.Auth = {
     getCurrentUser: fetchCurrentUser,
     getCachedUser: getCachedUser,
+    getAuthConfig: getAuthConfig,
     needsProfileCompletion: needsProfileCompletion,
+    signInWithGoogleIdToken: signInWithGoogleIdToken,
     signInWithGooglePrototype: signInWithGooglePrototype,
     completeGoogleProfile: completeGoogleProfile,
     registerWithEmail: registerWithEmail,

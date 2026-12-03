@@ -12,6 +12,8 @@ public final class AppConfig {
 
     public static final int DEFAULT_PORT = 8080;
     public static final long MAX_UPLOAD_BYTES = 25L * 1024L * 1024L; // 25 MB
+    public static final String DEFAULT_GOOGLE_CLIENT_ID =
+            "256013765665-8u4njo4m51gnhvno2jeai2rvnu36esd6.apps.googleusercontent.com";
 
     public static final List<String> SECTIONS = List.of("CSE 1", "CSE 2", "CSE 3", "CSE 4", "CSE 5");
 
@@ -27,6 +29,7 @@ public final class AppConfig {
     private final Path frontendDir;
     private final String geminiApiKey;
     private final String openAiApiKey;
+    private final String googleClientId;
 
     public AppConfig(int port, Path backendDir, Path frontendDir) {
         this.port = port;
@@ -36,6 +39,8 @@ public final class AppConfig {
         this.frontendDir = frontendDir.toAbsolutePath().normalize();
         this.geminiApiKey = env("GEMINI_API_KEY");
         this.openAiApiKey = env("OPENAI_API_KEY");
+        String envGoogleId = env("GOOGLE_CLIENT_ID");
+        this.googleClientId = envGoogleId.isEmpty() ? DEFAULT_GOOGLE_CLIENT_ID : envGoogleId;
     }
 
     public static AppConfig fromEnvironment() {
@@ -79,5 +84,7 @@ public final class AppConfig {
     public Path getFrontendDir() { return frontendDir; }
     public String getGeminiApiKey() { return geminiApiKey; }
     public String getOpenAiApiKey() { return openAiApiKey; }
+    public String getGoogleClientId() { return googleClientId; }
     public boolean hasLiveAiKey() { return !geminiApiKey.isEmpty() || !openAiApiKey.isEmpty(); }
+    public boolean hasGoogleOAuth() { return !googleClientId.isEmpty(); }
 }

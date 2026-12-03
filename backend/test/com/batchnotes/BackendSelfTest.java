@@ -99,6 +99,12 @@ public final class BackendSelfTest {
         AuthService.ServiceResult del = notes.deleteContribution(noteId, aarav);
         assertTrue(del.ok && !Files.exists(dl), "Note and PDF deleted cleanly");
 
+        // 7. Verify prototype Google sign-in is blocked when GOOGLE_CLIENT_ID is configured
+        assertTrue(config.hasGoogleOAuth(), "Default Google Client ID configured");
+        AuthService strictAuth = new AuthService(config, store);
+        AuthService.ServiceResult blockedProto = strictAuth.googleSignIn("Spoof", "spoof@gmail.com");
+        assertTrue(!blockedProto.ok && blockedProto.status == 401, "Prototype Google login blocked when OAuth active");
+
         System.out.println("BackendSelfTest: ALL ASSERTIONS PASSED.");
     }
 

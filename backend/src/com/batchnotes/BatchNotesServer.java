@@ -31,7 +31,7 @@ public final class BatchNotesServer {
     public BatchNotesServer(AppConfig config) throws IOException {
         this.config = config;
         FileDataStore store = new FileDataStore(config);
-        AuthService authService = new AuthService(store);
+        AuthService authService = new AuthService(config, store);
         NoteService noteService = new NoteService(store);
         AiAnalysisService aiService = new AiAnalysisService(config, store, noteService);
 
@@ -48,7 +48,7 @@ public final class BatchNotesServer {
             ));
         });
 
-        this.server.createContext("/api/v1/auth", new AuthHandler(authService));
+        this.server.createContext("/api/v1/auth", new AuthHandler(config, authService));
         this.server.createContext("/api/v1/subjects", new SubjectHandler(noteService));
         this.server.createContext("/api/v1/notes", new NoteHandler(authService, noteService));
         this.server.createContext("/api/v1/ai", new AiHandler(config, authService, aiService));
