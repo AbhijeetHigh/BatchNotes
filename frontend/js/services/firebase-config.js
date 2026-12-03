@@ -12,12 +12,16 @@
     measurementId: 'G-T4Y5J6WSV3'
   };
   var origin = global.location && global.location.origin ? global.location.origin : '';
-  var isJavaOrigin = origin && origin.indexOf('http') === 0 && origin.indexOf(':8080') !== -1;
+  var configuredApiBase = typeof global.BATCHNOTES_API_BASE_URL === 'string'
+    ? global.BATCHNOTES_API_BASE_URL.trim()
+    : '';
+  var isLocalJavaServer = global.location && global.location.port === '8080';
+  var apiBase = configuredApiBase || (isLocalJavaServer ? origin + '/api/v1' : '/api/v1');
   BatchNotes.Config = {
     APP_NAME: 'BatchNotes',
     DEPARTMENT: 'Computer Science & Engineering (CSE)',
     MODE: 'firebase-auth-local-profile',
-    API_BASE_URL: isJavaOrigin ? origin + '/api/v1' : 'http://localhost:8080/api/v1',
+    API_BASE_URL: apiBase.replace(/\/$/, ''),
     SECTIONS: ['CSE 1', 'CSE 2', 'CSE 3', 'CSE 4', 'CSE 5'],
     AI_STATUSES: {
       PENDING: 'Pending AI Analysis', VERIFIED: 'Verified',

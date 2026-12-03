@@ -36,7 +36,7 @@
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
       errBox.classList.add('hidden');
-      var res = await Auth.completeGoogleProfile({
+      var res = await Auth.completeStudentProfile({
         studentId: document.getElementById('cp-student-id').value,
         section: sectionSelect.value
       });

@@ -37,7 +37,7 @@
           <div class="feature-item">
             <span class="feature-dot">2</span>
             <div>
-              <strong>Real Local Profiles (Zero Demo Data)</strong>
+              <strong>Firebase Sign-In + Local Student Profile</strong>
               <span>Enter your actual Name, Student ID, Section, and Email. Your sign-in is secured by Firebase. Student profile details are stored locally in this browser for now.</span>
             </div>
           </div>
@@ -52,7 +52,7 @@
       </div>
 
       <div style="font-size:12.5px; color:var(--text-muted);">
-        Prototype Notice: Currently using browser <code>localStorage</code>. Data stays on this device until Firebase is connected.
+        Profile storage notice: Firebase manages sign-in. Student ID and section are currently saved only in this browser and will not sync across devices.
       </div>
     </section>
 
@@ -135,6 +135,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
   <script defer src="js/services/firebase-config.js"></script>
   <script defer src="js/services/auth.js"></script>
+  <script defer src="js/services/api.js"></script>
   <script defer src="js/services/data.js"></script>
   <script defer src="js/layout.js"></script>
   <script defer src="js/pages/index.js"></script>

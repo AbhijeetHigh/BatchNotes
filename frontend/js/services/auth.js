@@ -41,9 +41,26 @@
       'auth/invalid-credential': 'Incorrect email or password.',
       'auth/popup-closed-by-user': 'The Google sign-in window was closed before completion.',
       'auth/popup-blocked': 'Your browser blocked the Google sign-in popup. Allow popups and try again.',
-      'auth/operation-not-allowed': 'This sign-in method is not enabled in Firebase Authentication.'
+      'auth/operation-not-allowed': 'This sign-in method is not enabled in Firebase Authentication.',
+      'auth/unauthorized-domain': 'This website domain is not authorized in Firebase. Add it under Authentication → Settings → Authorized domains.',
+      'auth/network-request-failed': 'Network error. Check your internet connection and try again.',
+      'auth/too-many-requests': 'Too many attempts. Please wait a while and try again.',
+      'auth/account-exists-with-different-credential': 'An account already exists with this email using another sign-in method. Sign in using that method first.',
+      'auth/cancelled-popup-request': 'Another sign-in popup is already open. Finish or close it before trying again.'
     };
     return messages[error && error.code] || (error && error.message) || 'Authentication failed. Please try again.';
+  }
+  function validateStudentDetails(studentId, section, currentUid) {
+    var cleanId = String(studentId || '').trim();
+    var cleanSection = String(section || '').trim();
+    if (cleanId.length < 3) return 'Please enter a valid Student ID (at least 3 characters).';
+    if (BatchNotes.Config.SECTIONS.indexOf(cleanSection) === -1) return 'Please select a valid section (CSE 1 to CSE 5).';
+    var all = profiles();
+    var duplicate = Object.keys(all).some(function (uid) {
+      return uid !== currentUid && String(all[uid].studentId || '').trim().toLowerCase() === cleanId.toLowerCase();
+    });
+    if (duplicate) return 'This Student ID is already saved in this browser. Please check the ID.';
+    return '';
   }
   function needsProfileCompletion(user) {
     return !!user && (!user.studentId || BatchNotes.Config.SECTIONS.indexOf(user.section) === -1);
@@ -56,18 +73,35 @@
     });
   }
   async function getCurrentUser() {
-    var fbUser = await currentFirebaseUser();
-    if (!fbUser) { global.localStorage.removeItem(ACTIVE_KEY); return null; }
-    var user = profileFor(fbUser); saveProfile(user); return user;
+    try {
+      var fbUser = await currentFirebaseUser();
+      if (!fbUser) { global.localStorage.removeItem(ACTIVE_KEY); return null; }
+      var user = profileFor(fbUser);
+      saveProfile(user);
+      return user;
+    } catch (error) {
+      BatchNotes.AuthRuntimeError = error;
+      return null;
+    }
   }
   async function registerWithEmail(payload) {
     try {
-      var credential = await auth.createUserWithEmailAndPassword(payload.email.trim(), payload.password);
-      await credential.user.updateProfile({ displayName: payload.fullName.trim() });
+      if (!auth) throw (BatchNotes.FirebaseInitError || new Error('Firebase Auth is unavailable.'));
+      var fullName = String(payload.fullName || '').trim();
+      var email = String(payload.email || '').trim();
+      var studentId = String(payload.studentId || '').trim();
+      var section = String(payload.section || '').trim();
+      if (fullName.length < 2) return { ok: false, error: 'Please enter your full name.' };
+      var validationError = validateStudentDetails(studentId, section, '');
+      if (validationError) return { ok: false, error: validationError };
+      if (!email) return { ok: false, error: 'Please enter your email address.' };
+      if (!payload.password || String(payload.password).length < 6) return { ok: false, error: 'Password must be at least 6 characters.' };
+      var credential = await auth.createUserWithEmailAndPassword(email, payload.password);
+      await credential.user.updateProfile({ displayName: fullName });
       var user = saveProfile({
         id: credential.user.uid, uid: credential.user.uid,
-        fullName: payload.fullName.trim(), studentId: payload.studentId.trim(),
-        section: payload.section, email: credential.user.email, provider: 'password',
+        fullName: fullName, studentId: studentId,
+        section: section, email: credential.user.email, provider: 'password',
         profileCompleted: true, createdAt: new Date().toISOString()
       });
       return { ok: true, user: user, needsProfileCompletion: false };
@@ -75,13 +109,17 @@
   }
   async function signInWithEmail(payload) {
     try {
-      var credential = await auth.signInWithEmailAndPassword(payload.email.trim(), payload.password);
+      if (!auth) throw (BatchNotes.FirebaseInitError || new Error('Firebase Auth is unavailable.'));
+      var email = String(payload.email || '').trim();
+      if (!email || !payload.password) return { ok: false, error: 'Enter both your email and password.' };
+      var credential = await auth.signInWithEmailAndPassword(email, payload.password);
       var user = profileFor(credential.user); saveProfile(user);
       return { ok: true, user: user, needsProfileCompletion: needsProfileCompletion(user) };
     } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
   async function signInWithGoogle() {
     try {
+      if (!auth || !global.firebase) throw (BatchNotes.FirebaseInitError || new Error('Firebase Auth is unavailable.'));
       var provider = new global.firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       var credential = await auth.signInWithPopup(provider);
@@ -89,12 +127,16 @@
       return { ok: true, user: user, needsProfileCompletion: needsProfileCompletion(user) };
     } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
-  async function completeGoogleProfile(payload) {
+  async function completeStudentProfile(payload) {
     try {
       var fbUser = await currentFirebaseUser();
       if (!fbUser) return { ok: false, error: 'Your session expired. Please sign in again.' };
+      var studentId = String(payload.studentId || '').trim();
+      var section = String(payload.section || '').trim();
+      var validationError = validateStudentDetails(studentId, section, fbUser.uid);
+      if (validationError) return { ok: false, error: validationError };
       var user = profileFor(fbUser);
-      user.studentId = payload.studentId.trim(); user.section = payload.section;
+      user.studentId = studentId; user.section = section;
       user.profileCompleted = true; user.updatedAt = new Date().toISOString();
       saveProfile(user); return { ok: true, user: user };
     } catch (error) { return { ok: false, error: errorMessage(error) }; }
@@ -103,10 +145,16 @@
     try {
       var fbUser = await currentFirebaseUser();
       if (!fbUser) return { ok: false, error: 'Please sign in again.' };
-      if (payload.fullName && payload.fullName.trim() !== fbUser.displayName) await fbUser.updateProfile({ displayName: payload.fullName.trim() });
+      var fullName = String(payload.fullName || '').trim();
+      var studentId = String(payload.studentId || '').trim();
+      var section = String(payload.section || '').trim();
+      if (fullName.length < 2) return { ok: false, error: 'Please enter your full name.' };
+      var validationError = validateStudentDetails(studentId, section, fbUser.uid);
+      if (validationError) return { ok: false, error: validationError };
+      if (fullName !== fbUser.displayName) await fbUser.updateProfile({ displayName: fullName });
       var user = Object.assign({}, profileFor(fbUser), {
-        fullName: payload.fullName.trim(), studentId: payload.studentId.trim(),
-        section: payload.section, profileCompleted: true, updatedAt: new Date().toISOString()
+        fullName: fullName, studentId: studentId,
+        section: section, profileCompleted: true, updatedAt: new Date().toISOString()
       });
       saveProfile(user); return { ok: true, user: user };
     } catch (error) { return { ok: false, error: errorMessage(error) }; }
@@ -132,7 +180,8 @@
     getCurrentUser: getCurrentUser, getCachedUser: cachedUser,
     needsProfileCompletion: needsProfileCompletion,
     registerWithEmail: registerWithEmail, signInWithEmail: signInWithEmail,
-    signInWithGoogle: signInWithGoogle, completeGoogleProfile: completeGoogleProfile,
+    signInWithGoogle: signInWithGoogle, completeStudentProfile: completeStudentProfile,
+    completeGoogleProfile: completeStudentProfile,
     updateProfile: updateProfile, signOut: signOut,
     requireAuth: requireAuth, redirectIfAuthenticated: redirectIfAuthenticated
   };

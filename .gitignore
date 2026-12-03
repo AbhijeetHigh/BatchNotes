@@ -2,3 +2,5 @@ backend/out/
 backend/data/
 backend/uploads/
 .env
+backend/out-test/
+*.log

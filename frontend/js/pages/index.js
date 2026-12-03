@@ -4,13 +4,19 @@
   document.addEventListener('DOMContentLoaded', async function () {
     var Auth = global.BatchNotes.Auth;
     var UI = global.BatchNotes.UI;
+    var authAlert = document.getElementById('auth-alert');
 
     if (await Auth.redirectIfAuthenticated()) return;
+    if (global.BatchNotes.FirebaseInitError || global.BatchNotes.AuthRuntimeError) {
+      var initError = global.BatchNotes.FirebaseInitError || global.BatchNotes.AuthRuntimeError;
+      authAlert.textContent = 'Firebase could not start: ' + (initError.message || 'Unknown initialization error') +
+        '. Check the Firebase SDK connection and project configuration.';
+      authAlert.classList.remove('hidden');
+    }
 
     var sectionSelect = document.getElementById('reg-section');
     UI.populateSectionOptions(sectionSelect, false);
 
-    var authAlert = document.getElementById('auth-alert');
     var registerForm = document.getElementById('register-form');
     var loginForm = document.getElementById('login-form');
     var tabButtons = document.querySelectorAll('.tab-btn');

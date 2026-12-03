@@ -22,9 +22,7 @@
 
         <div class="alert alert-warning">
           <div>
-            <strong>Security &amp; Prototype Notice:</strong> AI API keys must remain strictly on your backend server
-            (never in browser JavaScript). In this frontend prototype, you can preview how the 3-outcome verification
-            and rectification UI works on your locally submitted notes.
+            <strong>Backend integration status:</strong> AI API keys must remain on the backend server (never in browser JavaScript). The AI Desk calls the Java API; Firebase sign-in is not yet linked to Java API authorization, so analysis actions require the backend authentication bridge to be completed.
           </div>
         </div>
 
@@ -72,6 +70,7 @@
   <script defer src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
   <script defer src="js/services/firebase-config.js"></script>
   <script defer src="js/services/auth.js"></script>
+  <script defer src="js/services/api.js"></script>
   <script defer src="js/services/data.js"></script>
   <script defer src="js/layout.js"></script>
   <script defer src="js/pages/ai-desk.js"></script>
