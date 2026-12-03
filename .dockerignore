@@ -1,0 +1,7 @@
+.git
+backend/out
+backend/out-test
+backend/data/*.json
+backend/uploads/*
+*.log
+legacy-unused

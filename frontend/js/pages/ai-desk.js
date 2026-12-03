@@ -20,6 +20,18 @@
     var params = new URLSearchParams(global.location.search);
     var requestedId = params.get('noteId') || '';
 
+    function downloadMarkdown(filename, content) {
+      var blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
     async function renderInspector() {
       var notes = await Data.getContributions();
       if (notes.length === 0) {
@@ -115,7 +127,10 @@
           '<strong>References (' + UI.escapeHtml(note.aiReview.mode || 'backend') + '):</strong>' +
           '<ul style="margin:4px 0 0 18px; padding:0;">' + refsHtml + '</ul>' +
           '</div>' +
-          '<div style="margin-top:10px;"><button type="button" id="ai-run-auto-btn" class="btn btn-secondary btn-sm">Re-run Backend Analysis</button></div>' +
+          '<div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">' +
+          '<button type="button" id="ai-run-auto-btn" class="btn btn-secondary btn-sm">Re-run Backend Analysis</button>' +
+          '<button type="button" id="ai-dl-md" class="btn btn-primary btn-sm">Download AI Note (.md)</button>' +
+          '</div>' +
           '</div>' +
           '</div>';
       }
@@ -160,6 +175,24 @@
       if (dlBtn) {
         dlBtn.addEventListener('click', function () {
           Data.downloadPdf(note.id, note.fileName);
+        });
+      }
+
+      var dlMdBtn = document.getElementById('ai-dl-md');
+      if (dlMdBtn && note.aiReview) {
+        dlMdBtn.addEventListener('click', function () {
+          var safeSlug = String(note.topic || 'note').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          var md =
+            '# ' + note.topic + '\n\n' +
+            '- **Subject:** ' + note.subjectName + ' (' + note.subjectCode + ')\n' +
+            '- **Module:** ' + note.moduleNumber + ' — ' + note.moduleTitle + '\n' +
+            '- **Contributor:** ' + note.contributorName + ' (' + note.contributorSection + ')\n' +
+            '- **AI Status:** ' + note.aiStatus + '\n\n' +
+            '## Summary\n' + (note.aiReview.summary || '') + '\n\n' +
+            '## Rectification / Notes\n' + (note.aiReview.rectificationNote || '') + '\n\n' +
+            (note.aiReview.synthesizedTopicNote ? '## Study Note\n' + note.aiReview.synthesizedTopicNote + '\n\n' : '') +
+            '## References\n' + (note.aiReview.references || []).map(function (r) { return '- ' + r; }).join('\n') + '\n';
+          downloadMarkdown(safeSlug + '-ai-verified.md', md);
         });
       }
     }
@@ -213,12 +246,24 @@
             outBox.classList.remove('hidden');
             outBox.innerHTML =
               '<div class="card" style="background:var(--bg-page);">' +
-              '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">' +
+              '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">' +
               '<strong>Module Synthesis (' + UI.escapeHtml(res.subjectName) + ' &middot; Module ' + res.moduleNumber + ')</strong>' +
+              '<div style="display:flex; gap:8px; align-items:center;">' +
               '<span class="badge badge-info">' + UI.escapeHtml(res.mode) + '</span>' +
+              '<button type="button" id="ai-dl-synth-md" class="btn btn-primary btn-sm">Download Guide (.md)</button>' +
+              '</div>' +
               '</div>' +
               '<pre class="code-block" style="white-space:pre-wrap;">' + UI.escapeHtml(res.synthesizedMarkdown) + '</pre>' +
               '</div>';
+            var synthDlBtn = document.getElementById('ai-dl-synth-md');
+            if (synthDlBtn) {
+              synthDlBtn.addEventListener('click', function () {
+                downloadMarkdown(
+                  String(res.subjectId) + '-module-' + res.moduleNumber + '-guide.md',
+                  res.synthesizedMarkdown || ''
+                );
+              });
+            }
           }
         });
       });

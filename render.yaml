@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: batchnotes
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: BATCHNOTES_FRONTEND_DIR
+        value: /app/frontend
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

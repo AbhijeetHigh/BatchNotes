@@ -5,14 +5,14 @@
 ## Folder Structure
 
 ```text
-batchnotes-frontend/
+BatchNotes/
 ├── frontend/                   # Multi-page Minimal Academic frontend (HTML/CSS/JS)
 │   ├── index.html              # Auth gateway (Google onboarding & Email/Password register/login)
 │   ├── complete-profile.html   # Mandatory post-Google Student ID & Section (CSE 1–5) step
 │   ├── dashboard.html          # Overview dashboard
 │   ├── library.html            # Searchable/filterable Notes Library + PDF download
 │   ├── contribute.html         # Collaborative PDF upload portal (any student CSE 1–5)
-│   ├── ai-desk.html            # AI Study Desk (verification, rectification & module synthesis)
+│   ├── ai-desk.html            # AI Study Desk (verification, rectification, module synthesis & .md export)
 │   ├── subjects.html           # Physics, Maths, English & BEE module explorer
 │   ├── profile.html            # Profile editor & personal contribution history
 │   ├── architecture.html       # System architecture & API blueprint
@@ -30,28 +30,37 @@ batchnotes-frontend/
 │   │   ├── service/            # AuthService, NoteService, AiAnalysisService
 │   │   ├── http/               # AuthHandler, SubjectHandler, NoteHandler, AiHandler, StaticFileHandler
 │   │   └── util/               # JsonUtil, PasswordUtil, MultipartUtil, PdfTextExtractor
-│   ├── data/                   # Persistent JSON stores (users.json, sessions.json, notes.json)
+│   ├── test/com/batchnotes/BackendSelfTest.java
+│   ├── data/                   # Persistent JSON stores (created at runtime)
 │   └── uploads/                # Uploaded PDFs organized by subject/module/section
-├── legacy-unused/              # Archived leftover files from earlier single-page starter
+├── Dockerfile                  # Render / container build using Eclipse Temurin JDK 21
+├── render.yaml                 # Render Blueprint config
+├── .dockerignore
+├── .gitignore
 └── run-backend.bat             # One-click Windows compile & run launcher
 ```
 
-## Quick Start (Windows)
+## Quick Start (Local Windows)
 
-1. Double-click `run-backend.bat` (or run from PowerShell):
-   ```powershell
-   .\run-backend.bat
-   ```
+1. Double-click `run-backend.bat` (or run `.\run-backend.bat` in PowerShell).
 2. Open **http://localhost:8080/** in your browser.
-   The Java server serves both the segregated `frontend/` pages and the `/api/v1/*` REST API on port `8080`.
+   The Java server serves both the `frontend/` pages and the `/api/v1/*` REST API on port `8080`.
 
 ### Optional: Live AI Verification (`GEMINI_API_KEY` or `OPENAI_API_KEY`)
-Without an API key, `AiAnalysisService` runs server-side text inspection/previews on extracted PDF text and snippets. To enable live LLM verification and topic synthesis, set an environment variable before running `run-backend.bat`:
+Without an API key, `AiAnalysisService` runs server-side text inspection/previews on extracted PDF text and snippets. Set an environment variable on the backend to enable live LLM verification and topic synthesis:
 ```powershell
 $env:GEMINI_API_KEY="your-key-here"
 .\run-backend.bat
 ```
-(Or `$env:OPENAI_API_KEY="your-key-here"`.) Keys stay strictly on the Java backend.
+(Or `$env:OPENAI_API_KEY="your-key-here"`.) API keys remain strictly on the backend.
+
+## Hosting on Render
+
+1. Push this repository to GitHub (`majumderkol54-lang/BatchNotes`).
+2. In Render, click **New + -> Web Service** (or **New + -> Blueprint** to use `render.yaml`) and connect your repository.
+3. Choose **Docker** runtime (uses the root `Dockerfile`) and health check path `/api/v1/health`.
+4. Add optional environment variables `GEMINI_API_KEY` or `OPENAI_API_KEY`.
+5. **Storage note:** Render's default container disk is ephemeral across restarts/redeploys. For persistent uploads and users on Render, either attach a **Render Persistent Disk** at `/var/data` with `BATCHNOTES_BACKEND_DIR=/var/data` (keeping `BATCHNOTES_FRONTEND_DIR=/app/frontend`), or migrate `FileDataStore` to Firebase Firestore + Storage / PostgreSQL.
 
 ## REST API Endpoints
 
