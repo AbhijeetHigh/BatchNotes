@@ -90,7 +90,7 @@
       await UI.renderAppShell({ activeKey: 'profile', title: 'My Profile' });
       loadFields(user);
       alertBox.className = 'alert alert-success';
-      alertBox.textContent = 'Profile saved to Java backend.';
+      alertBox.textContent = 'Profile saved in this browser. It is not synced to other devices yet.';
       UI.showToast('Profile saved.', 'success');
     });
 

@@ -62,6 +62,15 @@ $env:GEMINI_API_KEY="your-key-here"
 4. Add optional environment variables `GEMINI_API_KEY` or `OPENAI_API_KEY`.
 5. **Storage note:** Render's default container disk is ephemeral across restarts/redeploys. For persistent uploads and users on Render, either attach a **Render Persistent Disk** at `/var/data` with `BATCHNOTES_BACKEND_DIR=/var/data` (keeping `BATCHNOTES_FRONTEND_DIR=/app/frontend`), or migrate `FileDataStore` to Firebase Firestore + Storage / PostgreSQL.
 
+
+## Firebase Authentication (Phase 2)
+
+The frontend now uses Firebase Authentication for Google and Email/Password sign-in. The signed-in identity/session is managed by Firebase; the student's BatchNotes profile fields (Student ID and section) are temporarily stored in this browser's `localStorage`. They do not sync between browsers/devices and can be edited by the device owner. Do not use local profile values as authorization/security evidence. A future backend should verify Firebase ID tokens and persist profiles in a trusted database.
+
+Before testing, open **Firebase Console → Authentication → Sign-in method** and enable **Email/Password** and **Google**. Under **Authentication → Settings → Authorized domains**, add the domain where the frontend is hosted (for local development, add `localhost`). Serve the app over `http://localhost:8080/` using `run-backend.bat`, or use another local web server; do not open the HTML files directly with `file://`.
+
+The Firebase browser SDK is loaded from Google's CDN (compat SDK 11.10.0) so the existing classic JavaScript files can continue to run without converting the whole frontend to ES modules. Firebase web configuration is public client configuration; never put service-account private keys or Admin SDK credentials in frontend files.
+
 ## REST API Endpoints
 
 - `GET /api/v1/health` — Server health & AI key status

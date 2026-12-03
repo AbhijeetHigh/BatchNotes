@@ -76,79 +76,18 @@
       global.location.href = res.needsProfileCompletion ? 'complete-profile.html' : 'dashboard.html';
     });
 
-    var protoBtn = document.getElementById('google-signin-open');
-    var gsiContainer = document.getElementById('google-gsi-container');
-    var modal = document.getElementById('google-modal');
-    var modalAlert = document.getElementById('google-modal-alert');
-    var googleForm = document.getElementById('google-proto-form');
-
-    function initGoogleIdentity(clientId) {
-      var attempts = 0;
-      function tryRender() {
-        if (global.google && global.google.accounts && global.google.accounts.id) {
-          global.google.accounts.id.initialize({
-            client_id: clientId,
-            callback: async function (response) {
-              clearAuthError();
-              var res = await Auth.signInWithGoogleIdToken(response && response.credential);
-              if (!res.ok) {
-                showAuthError(res.error || 'Google sign-in failed.');
-                return;
-              }
-              global.location.href = res.needsProfileCompletion
-                ? 'complete-profile.html'
-                : 'dashboard.html';
-            }
-          });
-          protoBtn.classList.add('hidden');
-          gsiContainer.classList.remove('hidden');
-          global.google.accounts.id.renderButton(gsiContainer, {
-            theme: 'outline',
-            size: 'large',
-            text: 'continue_with',
-            width: 380
-          });
-          return;
-        }
-        if (attempts++ < 30) {
-          setTimeout(tryRender, 150);
-        }
-      }
-      tryRender();
-    }
-
-    var authConfig = await Auth.getAuthConfig();
-    if (authConfig.googleOAuthEnabled && authConfig.googleClientId) {
-      initGoogleIdentity(authConfig.googleClientId);
-    }
-
-    function openModal() {
-      modalAlert.classList.add('hidden');
-      modal.classList.remove('hidden');
-      document.getElementById('google-name').focus();
-    }
-
-    function closeModal() {
-      modal.classList.add('hidden');
-    }
-
-    protoBtn.addEventListener('click', openModal);
-    document.getElementById('google-modal-close').addEventListener('click', closeModal);
-    document.getElementById('google-modal-cancel').addEventListener('click', closeModal);
-
-    googleForm.addEventListener('submit', async function (e) {
-      e.preventDefault();
-      modalAlert.classList.add('hidden');
-      var res = await Auth.signInWithGooglePrototype({
-        name: document.getElementById('google-name').value,
-        email: document.getElementById('google-email').value
+    var googleBtn = document.getElementById('google-signin-open');
+    if (googleBtn) {
+      googleBtn.addEventListener('click', async function () {
+        clearAuthError();
+        googleBtn.disabled = true;
+        googleBtn.textContent = 'Connecting to Google…';
+        var result = await Auth.signInWithGoogle();
+        googleBtn.disabled = false;
+        googleBtn.textContent = 'Continue with Google';
+        if (!result.ok) { showAuthError(result.error); return; }
+        global.location.href = result.needsProfileCompletion ? 'complete-profile.html' : 'dashboard.html';
       });
-      if (!res.ok) {
-        modalAlert.textContent = res.error;
-        modalAlert.classList.remove('hidden');
-        return;
-      }
-      global.location.href = res.needsProfileCompletion ? 'complete-profile.html' : 'dashboard.html';
-    });
+    }
   });
 })(window);

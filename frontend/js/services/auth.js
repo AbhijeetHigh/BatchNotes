@@ -1,223 +1,139 @@
-/**
- * BatchNotes — Authentication Service (Java Backend API Adapter)
- *
- * Communicates with /api/v1/auth/* on the segregated Java backend.
- * Stores the active Bearer token & cached student profile in localStorage.
- */
+/** Firebase Authentication + temporary browser-local student profiles. */
 (function (global) {
   'use strict';
-
   var BatchNotes = (global.BatchNotes = global.BatchNotes || {});
-  var TOKEN_KEY = 'batchnotes_token_v1';
-  var USER_KEY = 'batchnotes_current_user_v1';
+  var PROFILE_KEY = 'batchnotes_profiles_v1';
+  var ACTIVE_KEY = 'batchnotes_current_user_v1';
+  var auth = BatchNotes.FirebaseAuth;
 
-  function getToken() {
-    return global.localStorage.getItem(TOKEN_KEY) || '';
+  function profiles() {
+    try { return JSON.parse(global.localStorage.getItem(PROFILE_KEY) || '{}') || {}; }
+    catch (e) { return {}; }
   }
-
-  function saveAuth(token, user) {
-    if (token) global.localStorage.setItem(TOKEN_KEY, token);
-    if (user) global.localStorage.setItem(USER_KEY, JSON.stringify(user));
+  function saveProfile(profile) {
+    var all = profiles(); all[profile.id] = profile;
+    global.localStorage.setItem(PROFILE_KEY, JSON.stringify(all));
+    global.localStorage.setItem(ACTIVE_KEY, JSON.stringify(profile));
+    return profile;
   }
-
-  function clearAuth() {
-    global.localStorage.removeItem(TOKEN_KEY);
-    global.localStorage.removeItem(USER_KEY);
+  function cachedUser() {
+    try { return JSON.parse(global.localStorage.getItem(ACTIVE_KEY) || 'null'); }
+    catch (e) { return null; }
   }
-
-  function getCachedUser() {
-    try {
-      var raw = global.localStorage.getItem(USER_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch (e) {
-      return null;
-    }
+  function profileFor(firebaseUser) {
+    if (!firebaseUser) return null;
+    var existing = profiles()[firebaseUser.uid] || {};
+    return Object.assign({}, existing, {
+      id: firebaseUser.uid,
+      uid: firebaseUser.uid,
+      fullName: existing.fullName || firebaseUser.displayName || (firebaseUser.email || 'student').split('@')[0],
+      email: firebaseUser.email || existing.email || '',
+      provider: firebaseUser.providerData && firebaseUser.providerData.some(function (p) { return p.providerId === 'google.com'; }) ? 'google' : (existing.provider || 'password')
+    });
   }
-
-  function needsProfileCompletion(user) {
-    if (!user) return false;
-    return (
-      !user.profileCompleted ||
-      !user.studentId ||
-      BatchNotes.Config.SECTIONS.indexOf(user.section) === -1
-    );
-  }
-
-  async function apiRequest(path, options) {
-    var opts = Object.assign({ method: 'GET' }, options || {});
-    var headers = Object.assign({}, opts.headers || {});
-    var token = getToken();
-    if (token) {
-      headers['Authorization'] = 'Bearer ' + token;
-    }
-    if (!(opts.body instanceof FormData) && opts.body && !headers['Content-Type']) {
-      headers['Content-Type'] = 'application/json';
-    }
-    opts.headers = headers;
-
-    try {
-      var resp = await global.fetch(BatchNotes.Config.API_BASE_URL + path, opts);
-      var data = await resp.json().catch(function () {
-        return {};
-      });
-      if (!resp.ok || data.ok === false) {
-        return {
-          ok: false,
-          status: resp.status,
-          error: data.error || 'Request failed (' + resp.status + ')'
-        };
-      }
-      return Object.assign({ ok: true, status: resp.status }, data);
-    } catch (err) {
-      return {
-        ok: false,
-        status: 0,
-        error:
-          'Cannot reach Java backend at ' +
-          BatchNotes.Config.API_BASE_URL +
-          '. Make sure the Java server is running.'
-      };
-    }
-  }
-
-  BatchNotes.Api = {
-    request: apiRequest,
-    getToken: getToken
-  };
-
-  async function getAuthConfig() {
-    var res = await apiRequest('/auth/config');
-    if (!res.ok) {
-      return { googleOAuthEnabled: false, googleClientId: '' };
-    }
-    return {
-      googleOAuthEnabled: Boolean(res.googleOAuthEnabled),
-      googleClientId: res.googleClientId || ''
+  function errorMessage(error) {
+    var messages = {
+      'auth/email-already-in-use': 'An account with this email already exists. Please sign in instead.',
+      'auth/invalid-email': 'Please enter a valid email address.',
+      'auth/weak-password': 'Password must be at least 6 characters.',
+      'auth/user-not-found': 'No account was found with this email.',
+      'auth/wrong-password': 'Incorrect password. Please try again.',
+      'auth/invalid-credential': 'Incorrect email or password.',
+      'auth/popup-closed-by-user': 'The Google sign-in window was closed before completion.',
+      'auth/popup-blocked': 'Your browser blocked the Google sign-in popup. Allow popups and try again.',
+      'auth/operation-not-allowed': 'This sign-in method is not enabled in Firebase Authentication.'
     };
+    return messages[error && error.code] || (error && error.message) || 'Authentication failed. Please try again.';
   }
-
-  async function signInWithGoogleIdToken(idToken) {
-    var res = await apiRequest('/auth/google', {
-      method: 'POST',
-      body: JSON.stringify({ idToken: idToken })
+  function needsProfileCompletion(user) {
+    return !!user && (!user.studentId || BatchNotes.Config.SECTIONS.indexOf(user.section) === -1);
+  }
+  function currentFirebaseUser() {
+    if (!auth) return Promise.reject(BatchNotes.FirebaseInitError || new Error('Firebase Auth is unavailable.'));
+    if (auth.currentUser) return Promise.resolve(auth.currentUser);
+    return new Promise(function (resolve) {
+      var unsubscribe = auth.onAuthStateChanged(function (user) { unsubscribe(); resolve(user); }, function () { unsubscribe(); resolve(null); });
     });
-    if (res.ok) {
-      saveAuth(res.token, res.user);
-    }
-    return res;
   }
-
-  async function signInWithGooglePrototype(payload) {
-    var res = await apiRequest('/auth/google', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
-      saveAuth(res.token, res.user);
-    }
-    return res;
+  async function getCurrentUser() {
+    var fbUser = await currentFirebaseUser();
+    if (!fbUser) { global.localStorage.removeItem(ACTIVE_KEY); return null; }
+    var user = profileFor(fbUser); saveProfile(user); return user;
   }
-
-  async function completeGoogleProfile(payload) {
-    var res = await apiRequest('/auth/complete-profile', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-    if (res.ok && res.user) {
-      saveAuth(getToken(), res.user);
-    }
-    return res;
-  }
-
   async function registerWithEmail(payload) {
-    var res = await apiRequest('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
-      saveAuth(res.token, res.user);
-    }
-    return res;
+    try {
+      var credential = await auth.createUserWithEmailAndPassword(payload.email.trim(), payload.password);
+      await credential.user.updateProfile({ displayName: payload.fullName.trim() });
+      var user = saveProfile({
+        id: credential.user.uid, uid: credential.user.uid,
+        fullName: payload.fullName.trim(), studentId: payload.studentId.trim(),
+        section: payload.section, email: credential.user.email, provider: 'password',
+        profileCompleted: true, createdAt: new Date().toISOString()
+      });
+      return { ok: true, user: user, needsProfileCompletion: false };
+    } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
-
   async function signInWithEmail(payload) {
-    var res = await apiRequest('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
-      saveAuth(res.token, res.user);
-    }
-    return res;
+    try {
+      var credential = await auth.signInWithEmailAndPassword(payload.email.trim(), payload.password);
+      var user = profileFor(credential.user); saveProfile(user);
+      return { ok: true, user: user, needsProfileCompletion: needsProfileCompletion(user) };
+    } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
-
-  async function fetchCurrentUser() {
-    if (!getToken()) return null;
-    var res = await apiRequest('/auth/me');
-    if (!res.ok) {
-      if (res.status === 401) clearAuth();
-      return null;
-    }
-    saveAuth(getToken(), res.user);
-    return res.user;
+  async function signInWithGoogle() {
+    try {
+      var provider = new global.firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      var credential = await auth.signInWithPopup(provider);
+      var user = profileFor(credential.user); saveProfile(user);
+      return { ok: true, user: user, needsProfileCompletion: needsProfileCompletion(user) };
+    } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
-
+  async function completeGoogleProfile(payload) {
+    try {
+      var fbUser = await currentFirebaseUser();
+      if (!fbUser) return { ok: false, error: 'Your session expired. Please sign in again.' };
+      var user = profileFor(fbUser);
+      user.studentId = payload.studentId.trim(); user.section = payload.section;
+      user.profileCompleted = true; user.updatedAt = new Date().toISOString();
+      saveProfile(user); return { ok: true, user: user };
+    } catch (error) { return { ok: false, error: errorMessage(error) }; }
+  }
   async function updateProfile(payload) {
-    var res = await apiRequest('/auth/me', {
-      method: 'PUT',
-      body: JSON.stringify(payload)
-    });
-    if (res.ok && res.user) {
-      saveAuth(getToken(), res.user);
-    }
-    return res;
+    try {
+      var fbUser = await currentFirebaseUser();
+      if (!fbUser) return { ok: false, error: 'Please sign in again.' };
+      if (payload.fullName && payload.fullName.trim() !== fbUser.displayName) await fbUser.updateProfile({ displayName: payload.fullName.trim() });
+      var user = Object.assign({}, profileFor(fbUser), {
+        fullName: payload.fullName.trim(), studentId: payload.studentId.trim(),
+        section: payload.section, profileCompleted: true, updatedAt: new Date().toISOString()
+      });
+      saveProfile(user); return { ok: true, user: user };
+    } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
-
   async function signOut() {
-    if (getToken()) {
-      await apiRequest('/auth/logout', { method: 'POST' });
+    try { if (auth) await auth.signOut(); } finally {
+      global.localStorage.removeItem(ACTIVE_KEY); global.location.href = 'index.html';
     }
-    clearAuth();
-    global.location.href = 'index.html';
   }
-
   async function requireAuth() {
-    var user = await fetchCurrentUser();
-    if (!user) {
-      global.location.href = 'index.html';
-      return null;
-    }
-    if (needsProfileCompletion(user)) {
-      global.location.href = 'complete-profile.html';
-      return null;
-    }
+    var user = await getCurrentUser();
+    if (!user) { global.location.href = 'index.html'; return null; }
+    if (needsProfileCompletion(user)) { global.location.href = 'complete-profile.html'; return null; }
     return user;
   }
-
   async function redirectIfAuthenticated() {
-    var user = await fetchCurrentUser();
+    var user = await getCurrentUser();
     if (!user) return false;
-    if (needsProfileCompletion(user)) {
-      global.location.href = 'complete-profile.html';
-      return true;
-    }
-    global.location.href = 'dashboard.html';
+    global.location.href = needsProfileCompletion(user) ? 'complete-profile.html' : 'dashboard.html';
     return true;
   }
-
   BatchNotes.Auth = {
-    getCurrentUser: fetchCurrentUser,
-    getCachedUser: getCachedUser,
-    getAuthConfig: getAuthConfig,
+    getCurrentUser: getCurrentUser, getCachedUser: cachedUser,
     needsProfileCompletion: needsProfileCompletion,
-    signInWithGoogleIdToken: signInWithGoogleIdToken,
-    signInWithGooglePrototype: signInWithGooglePrototype,
-    completeGoogleProfile: completeGoogleProfile,
-    registerWithEmail: registerWithEmail,
-    signInWithEmail: signInWithEmail,
-    updateProfile: updateProfile,
-    signOut: signOut,
-    requireAuth: requireAuth,
-    redirectIfAuthenticated: redirectIfAuthenticated
+    registerWithEmail: registerWithEmail, signInWithEmail: signInWithEmail,
+    signInWithGoogle: signInWithGoogle, completeGoogleProfile: completeGoogleProfile,
+    updateProfile: updateProfile, signOut: signOut,
+    requireAuth: requireAuth, redirectIfAuthenticated: redirectIfAuthenticated
   };
 })(window);

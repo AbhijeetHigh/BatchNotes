@@ -38,7 +38,7 @@
             <span class="feature-dot">2</span>
             <div>
               <strong>Real Local Profiles (Zero Demo Data)</strong>
-              <span>Enter your actual Name, Student ID, Section, and Email. Everything persists locally until Firebase is connected.</span>
+              <span>Enter your actual Name, Student ID, Section, and Email. Your sign-in is secured by Firebase. Student profile details are stored locally in this browser for now.</span>
             </div>
           </div>
           <div class="feature-item">
@@ -65,13 +65,12 @@
           </p>
         </div>
 
-        <div id="google-gsi-container" class="hidden" style="display:flex; justify-content:center;"></div>
         <button type="button" id="google-signin-open" class="google-btn">
           <span style="font-weight:700; color:#2563eb;">G</span>
-          <span>Continue with Google (Prototype)</span>
+          <span>Continue with Google</span>
         </button>
         <p class="form-hint" style="margin-top:6px; text-align:center;">
-          Google sign-in prompts for your Student ID &amp; Section right after login.
+          New Google users will be asked for their Student ID &amp; Section after sign-in.
         </p>
 
         <div class="divider">or use email</div>
@@ -132,36 +131,8 @@
     </section>
   </div>
 
-  <!-- Google Prototype Modal -->
-  <div id="google-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="google-modal-title">
-    <div class="modal">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h3 id="google-modal-title" style="font-size:17px;">Google Sign-In (Local Prototype)</h3>
-        <button type="button" id="google-modal-close" class="btn btn-ghost btn-sm">&times;</button>
-      </div>
-      <p style="font-size:13px; color:var(--text-secondary); margin-bottom:16px;">
-        Until Firebase Google OAuth is connected, enter the Google account name and email you want to sign in with.
-        New Google users will immediately be asked for their <strong>Student ID</strong> and <strong>Section (CSE 1&ndash;5)</strong>.
-      </p>
-      <div id="google-modal-alert" class="alert alert-danger hidden" style="margin-bottom:14px;"></div>
-      <form id="google-proto-form" novalidate>
-        <div class="form-group">
-          <label class="form-label" for="google-name">Google Display Name</label>
-          <input class="form-control" id="google-name" type="text" placeholder="Your name on Google" required />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="google-email">Google Email</label>
-          <input class="form-control" id="google-email" type="email" placeholder="yourname@gmail.com" required />
-        </div>
-        <div style="display:flex; gap:10px; justify-content:flex-end;">
-          <button type="button" id="google-modal-cancel" class="btn btn-secondary">Cancel</button>
-          <button type="submit" class="btn btn-primary">Continue</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script defer src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
   <script defer src="js/services/firebase-config.js"></script>
   <script defer src="js/services/auth.js"></script>
   <script defer src="js/services/data.js"></script>

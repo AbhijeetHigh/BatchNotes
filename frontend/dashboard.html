@@ -25,9 +25,7 @@
 
         <div class="alert alert-info">
           <div>
-            <strong>Java 21 Backend Connected:</strong> Student profiles, sessions, and PDF uploads are persisted on
-            the Java server (<code>backend/data/</code> &amp; <code>backend/uploads/</code>) with zero fabricated sample
-            data. (<a href="architecture.html">view API &amp; architecture blueprint</a>).
+            <strong>Firebase Authentication Connected:</strong> Your account identity is managed by Firebase. Student profile details are stored locally in this browser for this phase. Notes and other backend services remain separate and are not part of this authentication setup. (<a href="architecture.html">view API &amp; architecture blueprint</a>).
           </div>
         </div>
 
@@ -71,6 +69,8 @@
     </div>
   </div>
 
+  <script defer src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
   <script defer src="js/services/firebase-config.js"></script>
   <script defer src="js/services/auth.js"></script>
   <script defer src="js/services/data.js"></script>
