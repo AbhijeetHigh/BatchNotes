@@ -72,11 +72,49 @@
       var unsubscribe = auth.onAuthStateChanged(function (user) { unsubscribe(); resolve(user); }, function () { unsubscribe(); resolve(null); });
     });
   }
+  async function syncWithBackend(user) {
+    if (!BatchNotes.Api || !user) return { ok: true, synced: false };
+    var res = await BatchNotes.Api.request('/auth/firebase-sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName: user.fullName || '',
+        email: user.email || '',
+        studentId: user.studentId || '',
+        section: user.section || ''
+      })
+    });
+    if (res.ok && res.user) {
+      var merged = Object.assign({}, user, res.user, { uid: user.uid || res.user.id });
+      saveProfile(merged);
+      return { ok: true, synced: true, user: merged };
+    }
+    return res;
+  }
+
+  async function hydrateFromBackend(user) {
+    if (!BatchNotes.Api || !user) return user;
+    var res = await BatchNotes.Api.request('/auth/me');
+    if (res.ok && res.user) {
+      var merged = Object.assign({}, user, {
+        fullName: user.fullName || res.user.fullName,
+        studentId: user.studentId || res.user.studentId || '',
+        section: user.section || res.user.section || '',
+        profileCompleted: Boolean(user.profileCompleted || res.user.profileCompleted)
+      });
+      saveProfile(merged);
+      return merged;
+    }
+    return user;
+  }
+
   async function getCurrentUser() {
     try {
       var fbUser = await currentFirebaseUser();
       if (!fbUser) { global.localStorage.removeItem(ACTIVE_KEY); return null; }
       var user = profileFor(fbUser);
+      if (needsProfileCompletion(user)) {
+        user = await hydrateFromBackend(user);
+      }
       saveProfile(user);
       return user;
     } catch (error) {
@@ -104,7 +142,9 @@
         section: section, email: credential.user.email, provider: 'password',
         profileCompleted: true, createdAt: new Date().toISOString()
       });
-      return { ok: true, user: user, needsProfileCompletion: false };
+      var syncRes = await syncWithBackend(user);
+      if (syncRes && syncRes.status === 409) return { ok: false, error: syncRes.error };
+      return { ok: true, user: (syncRes && syncRes.user) || user, needsProfileCompletion: false };
     } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
   async function signInWithEmail(payload) {
@@ -113,7 +153,9 @@
       var email = String(payload.email || '').trim();
       if (!email || !payload.password) return { ok: false, error: 'Enter both your email and password.' };
       var credential = await auth.signInWithEmailAndPassword(email, payload.password);
-      var user = profileFor(credential.user); saveProfile(user);
+      var user = profileFor(credential.user);
+      if (needsProfileCompletion(user)) user = await hydrateFromBackend(user);
+      saveProfile(user);
       return { ok: true, user: user, needsProfileCompletion: needsProfileCompletion(user) };
     } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
@@ -123,7 +165,9 @@
       var provider = new global.firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       var credential = await auth.signInWithPopup(provider);
-      var user = profileFor(credential.user); saveProfile(user);
+      var user = profileFor(credential.user);
+      if (needsProfileCompletion(user)) user = await hydrateFromBackend(user);
+      saveProfile(user);
       return { ok: true, user: user, needsProfileCompletion: needsProfileCompletion(user) };
     } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
@@ -138,7 +182,10 @@
       var user = profileFor(fbUser);
       user.studentId = studentId; user.section = section;
       user.profileCompleted = true; user.updatedAt = new Date().toISOString();
-      saveProfile(user); return { ok: true, user: user };
+      saveProfile(user);
+      var syncRes = await syncWithBackend(user);
+      if (syncRes && syncRes.status === 409) return { ok: false, error: syncRes.error };
+      return { ok: true, user: (syncRes && syncRes.user) || user, backendSynced: Boolean(syncRes && syncRes.synced) };
     } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
   async function updateProfile(payload) {
@@ -156,7 +203,10 @@
         fullName: fullName, studentId: studentId,
         section: section, profileCompleted: true, updatedAt: new Date().toISOString()
       });
-      saveProfile(user); return { ok: true, user: user };
+      saveProfile(user);
+      var syncRes = await syncWithBackend(user);
+      if (syncRes && syncRes.status === 409) return { ok: false, error: syncRes.error };
+      return { ok: true, user: (syncRes && syncRes.user) || user, backendSynced: Boolean(syncRes && syncRes.synced) };
     } catch (error) { return { ok: false, error: errorMessage(error) }; }
   }
   async function signOut() {

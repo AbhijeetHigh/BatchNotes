@@ -35,59 +35,250 @@ public final class NoteService {
     private static List<Subject> buildSubjects() {
         return List.of(
                 new Subject(
-                        "physics",
-                        "PHY-101",
-                        "Engineering Physics",
-                        "Physics",
-                        "Mechanics, optics, wave propagation, quantum fundamentals, and semiconductor physics for CSE.",
-                        List.of(
-                                new ModuleInfo(1, "Oscillations, Waves & Optics"),
-                                new ModuleInfo(2, "Interference, Diffraction & Polarization"),
-                                new ModuleInfo(3, "Laser & Fiber Optics"),
-                                new ModuleInfo(4, "Quantum Mechanics Fundamentals"),
-                                new ModuleInfo(5, "Semiconductor & Solid-State Physics")
-                        )
-                ),
-                new Subject(
                         "maths",
-                        "MAT-101",
-                        "Engineering Mathematics",
-                        "Maths",
-                        "Calculus, linear algebra, differential equations, matrices, and multivariable analysis.",
+                        "26-BS-M101",
+                        "Mathematics – I",
+                        "Maths – I",
+                        "Theory",
+                        "Both groups · Sem I · 3 Credits",
+                        "Differential and integral calculus of one and several variables, multiple integrals, matrices and linear algebra.",
                         List.of(
-                                new ModuleInfo(1, "Matrices & Linear Algebra"),
-                                new ModuleInfo(2, "Differential Calculus & Mean Value Theorems"),
-                                new ModuleInfo(3, "Multivariable Calculus & Partial Derivatives"),
-                                new ModuleInfo(4, "Integral Calculus & Beta/Gamma Functions"),
-                                new ModuleInfo(5, "First & Higher Order Differential Equations")
+                                new ModuleInfo(1, "Calculus of a Single Variable"),
+                                new ModuleInfo(2, "Calculus of Several Variables"),
+                                new ModuleInfo(3, "Multiple Integrals"),
+                                new ModuleInfo(4, "Matrices and Linear Algebra")
                         )
                 ),
                 new Subject(
-                        "english",
-                        "ENG-101",
-                        "Technical English & Communication",
-                        "English",
-                        "Academic writing, technical documentation, grammar precision, comprehension, and presentations.",
+                        "physics",
+                        "26-BS-PH101",
+                        "Physics",
+                        "Physics",
+                        "Theory",
+                        "CSE & allied (Sem I) / Others (Sem II) · 3 Credits",
+                        "Oscillations and waves, wave optics, electromagnetism, quantum physics, and solid-state physics.",
                         List.of(
-                                new ModuleInfo(1, "Vocabulary, Word Formation & Grammar Precision"),
-                                new ModuleInfo(2, "Sentence Structure & Technical Style"),
-                                new ModuleInfo(3, "Reading Comprehension & Precis Writing"),
-                                new ModuleInfo(4, "Formal Reports, Emails & Proposals"),
-                                new ModuleInfo(5, "Oral Communication & Presentation Skills")
+                                new ModuleInfo(1, "Oscillations and Waves"),
+                                new ModuleInfo(2, "Wave Optics"),
+                                new ModuleInfo(3, "Electromagnetism"),
+                                new ModuleInfo(4, "Quantum Physics"),
+                                new ModuleInfo(5, "Solid-State and Modern Physics")
+                        )
+                ),
+                new Subject(
+                        "chemistry",
+                        "26-BS-CH101",
+                        "Chemistry",
+                        "Chemistry",
+                        "Theory",
+                        "Others (Sem I) / CSE & allied (Sem II) · 3 Credits",
+                        "Atomic and molecular structure, thermodynamics, electrochemistry and corrosion, engineering materials, water and spectroscopy.",
+                        List.of(
+                                new ModuleInfo(1, "Atomic and Molecular Structure"),
+                                new ModuleInfo(2, "Thermodynamics, Equilibrium and Kinetics"),
+                                new ModuleInfo(3, "Electrochemistry and Corrosion"),
+                                new ModuleInfo(4, "Engineering Materials and Water"),
+                                new ModuleInfo(5, "Instrumental Methods of Analysis")
                         )
                 ),
                 new Subject(
                         "bee",
-                        "BEE-101",
-                        "Basic Electrical Engineering",
-                        "Basic Electrical Engg.",
-                        "DC/AC circuits, network theorems, transformers, electrical machines, and domestic safety.",
+                        "26-ES-EE101",
+                        "Basic Electrical and Electronics Engineering",
+                        "Basic Electrical & Electronics",
+                        "Theory",
+                        "Both groups · Sem I · 4 Credits",
+                        "Electrical wiring and safety, DC & AC circuits, transformers, rotating machines, semiconductors, diodes, BJT/FET, and op-amps.",
                         List.of(
-                                new ModuleInfo(1, "DC Circuits & Network Theorems"),
-                                new ModuleInfo(2, "Single-Phase AC Circuits & Phasors"),
-                                new ModuleInfo(3, "Three-Phase Systems & Magnetic Circuits"),
-                                new ModuleInfo(4, "Single-Phase Transformers"),
-                                new ModuleInfo(5, "DC Machines, Induction Motors & Electrical Safety")
+                                new ModuleInfo(1, "Basics of Electrical Wiring and Safety"),
+                                new ModuleInfo(2, "Direct-Current Circuits"),
+                                new ModuleInfo(3, "Alternating-Current Circuits"),
+                                new ModuleInfo(4, "Transformers and Rotating Machines"),
+                                new ModuleInfo(5, "Semiconductor Fundamentals and Diode Applications"),
+                                new ModuleInfo(6, "Transistors and Operational Amplifiers")
+                        )
+                ),
+                new Subject(
+                        "english",
+                        "26-AEC-101",
+                        "English for Communication Skills",
+                        "English",
+                        "Theory",
+                        "Both groups · Sem I · 2 Credits",
+                        "Grammar and vocabulary of technical English, reading comprehension, technical writing, listening, speaking and employability.",
+                        List.of(
+                                new ModuleInfo(1, "The Grammar and Vocabulary of Technical English"),
+                                new ModuleInfo(2, "Reading and Comprehension"),
+                                new ModuleInfo(3, "Technical Writing"),
+                                new ModuleInfo(4, "Listening, Speaking and Employability")
+                        )
+                ),
+                new Subject(
+                        "physics-lab",
+                        "26-BS-PH191",
+                        "Physics Laboratory",
+                        "Physics Lab",
+                        "Practical / Lab",
+                        "CSE & allied (Sem I) / Others (Sem II) · 1.5 Credits",
+                        "Ten laboratory experiments covering pendulum, spring constant, Newton's rings, spectrometer, bridges, diode/thermistor, optical fibre and Planck constant.",
+                        List.of(
+                                new ModuleInfo(1, "Exp 1: Acceleration due to gravity (Bar / Kater's pendulum)"),
+                                new ModuleInfo(2, "Exp 2: Spring constant & g by helical spring"),
+                                new ModuleInfo(3, "Exp 3: Wavelength of light by Newton's rings"),
+                                new ModuleInfo(4, "Exp 4: Wavelength of spectral lines (diffraction grating)"),
+                                new ModuleInfo(5, "Exp 5: Refractive index of prism by spectrometer"),
+                                new ModuleInfo(6, "Exp 6: Unknown resistance by Carey Foster bridge"),
+                                new ModuleInfo(7, "Exp 7: p-n junction diode / thermistor characteristics"),
+                                new ModuleInfo(8, "Exp 8: Specific resistance of wire by metre bridge"),
+                                new ModuleInfo(9, "Exp 9: Numerical aperture of optical fibre / laser wavelength"),
+                                new ModuleInfo(10, "Exp 10: Planck constant using LEDs")
+                        )
+                ),
+                new Subject(
+                        "chemistry-lab",
+                        "26-BS-CH191",
+                        "Chemistry Laboratory",
+                        "Chemistry Lab",
+                        "Practical / Lab",
+                        "Others (Sem I) / CSE & allied (Sem II) · 1.5 Credits",
+                        "Eleven volumetric, titrimetric, conductometric, pH-metric, colorimetric, viscosity, and polymer synthesis experiments.",
+                        List.of(
+                                new ModuleInfo(1, "Exp 1: Lab safety, standard solution & uncertainty"),
+                                new ModuleInfo(2, "Exp 2: Hardness of water by EDTA method"),
+                                new ModuleInfo(3, "Exp 3: Carbonate-bicarbonate mixture titration"),
+                                new ModuleInfo(4, "Exp 4: Iron estimation by redox titration"),
+                                new ModuleInfo(5, "Exp 5: Rate constant of acid-catalysed ester hydrolysis"),
+                                new ModuleInfo(6, "Exp 6: Acid strength by conductometric titration"),
+                                new ModuleInfo(7, "Exp 7: Weak acid dissociation constant (pH-metric)"),
+                                new ModuleInfo(8, "Exp 8: Beer-Lambert law & colorimetry"),
+                                new ModuleInfo(9, "Exp 9: Viscosity of liquid vs concentration"),
+                                new ModuleInfo(10, "Exp 10: Cell constant & equivalent conductance"),
+                                new ModuleInfo(11, "Exp 11: Polymer or metal complex preparation")
+                        )
+                ),
+                new Subject(
+                        "bee-lab",
+                        "26-ES-EE191",
+                        "Basic Electrical and Electronics Engineering Laboratory",
+                        "BEEE Lab",
+                        "Practical / Lab",
+                        "Both groups · Sem I · 1.5 Credits",
+                        "Twelve experiments verifying KVL/KCL, network theorems, RLC resonance, transformers/DC machines, diodes, BJT, JFET, and op-amp.",
+                        List.of(
+                                new ModuleInfo(1, "Exp 1: Electrical safety, multimeter, CRO & function generator"),
+                                new ModuleInfo(2, "Exp 2: Verification of KVL and KCL"),
+                                new ModuleInfo(3, "Exp 3: Verification of superposition theorem"),
+                                new ModuleInfo(4, "Exp 4: Thevenin, Norton & maximum power transfer"),
+                                new ModuleInfo(5, "Exp 5: Series RLC circuit resonance & Q-factor"),
+                                new ModuleInfo(6, "Exp 6: AC power, power factor & capacitor improvement"),
+                                new ModuleInfo(7, "Exp 7: Single-phase transformer OC/SC test or DC machine"),
+                                new ModuleInfo(8, "Exp 8: p-n junction diode & Zener diode characteristics"),
+                                new ModuleInfo(9, "Exp 9: Half/full-wave rectifier & Zener regulator"),
+                                new ModuleInfo(10, "Exp 10: BJT input & output characteristics (CE)"),
+                                new ModuleInfo(11, "Exp 11: JFET characteristics"),
+                                new ModuleInfo(12, "Exp 12: Operational amplifier inverting & non-inverting modes")
+                        )
+                ),
+                new Subject(
+                        "graphics",
+                        "26-ES-ME191",
+                        "Engineering Graphics and Design",
+                        "Engg. Graphics & Design",
+                        "Practical / Lab",
+                        "CSE & allied (Sem I) / Others (Sem II) · 2 Credits",
+                        "Twelve drawing & CAD exercises covering BIS SP 46, conic sections, orthographic/isometric projections, sections, development, and 2D/3D CAD.",
+                        List.of(
+                                new ModuleInfo(1, "Ex 1: Drawing instruments, BIS SP 46, lettering & scales"),
+                                new ModuleInfo(2, "Ex 2: Conic sections, cycloid & involute"),
+                                new ModuleInfo(3, "Ex 3: Orthographic projection of points & lines"),
+                                new ModuleInfo(4, "Ex 4: Projection of planes"),
+                                new ModuleInfo(5, "Ex 5: Projection of solids (prism, pyramid, cylinder, cone)"),
+                                new ModuleInfo(6, "Ex 6: Section of solids & true shape"),
+                                new ModuleInfo(7, "Ex 7: Development of surfaces"),
+                                new ModuleInfo(8, "Ex 8: Isometric projection & isometric view"),
+                                new ModuleInfo(9, "Ex 9: Pictorial to orthographic conversion"),
+                                new ModuleInfo(10, "Ex 10: Introduction to CAD commands"),
+                                new ModuleInfo(11, "Ex 11: 2D engineering drawing in CAD with dimensioning"),
+                                new ModuleInfo(12, "Ex 12: Introduction to 3D CAD part modelling")
+                        )
+                ),
+                new Subject(
+                        "workshop",
+                        "26-ES-ME192",
+                        "Workshop Practice",
+                        "Workshop Practice",
+                        "Practical / Lab",
+                        "Others (Sem I) / CSE & allied (Sem II) · 2 Credits",
+                        "Eight fabrication and manufacturing exercises in fitting, carpentry, sheet metal, welding, lathe machining, foundry/smithy, and 3D printing/CNC.",
+                        List.of(
+                                new ModuleInfo(1, "Ex 1: Workshop safety & engineering materials"),
+                                new ModuleInfo(2, "Ex 2: Fitting shop job"),
+                                new ModuleInfo(3, "Ex 3: Carpentry joint"),
+                                new ModuleInfo(4, "Ex 4: Sheet-metal article"),
+                                new ModuleInfo(5, "Ex 5: Arc & gas welding joint"),
+                                new ModuleInfo(6, "Ex 6: Lathe machining (plain & step turning)"),
+                                new ModuleInfo(7, "Ex 7: Foundry / smithy mould or forging"),
+                                new ModuleInfo(8, "Ex 8: Modern manufacturing (3D printing / CNC demo)")
+                        )
+                ),
+                new Subject(
+                        "constitution",
+                        "26-MC-181",
+                        "Indian Constitution",
+                        "Indian Constitution",
+                        "Mandatory (Non-Credit)",
+                        "CSE & allied (Sem I) / Others (Sem II) · Non-Credit",
+                        "Making of the Constitution, fundamental rights/duties, directive principles, Union & State governance, and local bodies.",
+                        List.of(
+                                new ModuleInfo(1, "The Making and Framework of the Constitution"),
+                                new ModuleInfo(2, "Fundamental Rights, Duties and Directive Principles"),
+                                new ModuleInfo(3, "The Union and the States"),
+                                new ModuleInfo(4, "Local Government and Constitutional Bodies")
+                        )
+                ),
+                new Subject(
+                        "iks",
+                        "26-MC-182",
+                        "Indian Knowledge System",
+                        "Indian Knowledge System",
+                        "Mandatory (Non-Credit)",
+                        "Others (Sem I) / CSE & allied (Sem II) · Non-Credit",
+                        "Indian knowledge traditions, mathematics & astronomy, metallurgy/architecture/water systems, and health & sustainability.",
+                        List.of(
+                                new ModuleInfo(1, "Introduction to the Indian Knowledge System"),
+                                new ModuleInfo(2, "Mathematics and Astronomy"),
+                                new ModuleInfo(3, "Materials, Construction and Technology"),
+                                new ModuleInfo(4, "Health, Environment and the Engineering Connection")
+                        )
+                ),
+                new Subject(
+                        "vac",
+                        "26-VAC-181",
+                        "NCC / NSS / Yoga and Sports",
+                        "NCC / NSS / Yoga",
+                        "Sessional",
+                        "Both groups · Sem I · 2 Credits",
+                        "Stream-based activity log and reflective report for NCC, NSS, or Yoga and Sports.",
+                        List.of(
+                                new ModuleInfo(1, "NCC Stream — Drill, Discipline & Camp Activity"),
+                                new ModuleInfo(2, "NSS Stream — Community Service & Special Camp"),
+                                new ModuleInfo(3, "Yoga and Sports Stream — Asana, Pranayama & Sport"),
+                                new ModuleInfo(4, "Semester Activity Log & Reflective Report")
+                        )
+                ),
+                new Subject(
+                        "sec",
+                        "26-SEC-181",
+                        "Skill Enhancement Course — MOOCs / Skills",
+                        "SEC (MOOCs / Skills)",
+                        "Sessional",
+                        "Both groups · Sem I · 1 Credit",
+                        "Approved SWAYAM/NPTEL/Future Skills Prime course completion, applied artefact, and reflective note.",
+                        List.of(
+                                new ModuleInfo(1, "Published Basket Course Selection & Study"),
+                                new ModuleInfo(2, "MOOC / Institutional Skill Assessment Notes"),
+                                new ModuleInfo(3, "Applied Task / Mini-Project Artefact"),
+                                new ModuleInfo(4, "Reflective Note & Employability Mapping")
                         )
                 )
         );
@@ -121,7 +312,7 @@ public final class NoteService {
         if (subject == null) return AuthService.ServiceResult.fail(400, "Please choose a valid subject.");
 
         ModuleInfo mod = subject.getModule(moduleNumber);
-        if (mod == null) return AuthService.ServiceResult.fail(400, "Please select a valid module (1 to 5).");
+        if (mod == null) return AuthService.ServiceResult.fail(400, "Please select a valid module for " + subject.name + ".");
 
         String cleanTopic = topic == null ? "" : topic.trim();
         if (cleanTopic.length() < 3) {

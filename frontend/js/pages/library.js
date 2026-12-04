@@ -22,10 +22,36 @@
     await UI.populateSubjectOptions(subjectEl, true);
     UI.populateSectionOptions(sectionEl, true);
 
+    async function syncModuleFilterOptions() {
+      var prev = moduleEl.value;
+      var sub = subjectEl.value ? await Data.getSubjectById(subjectEl.value) : null;
+      if (sub && Array.isArray(sub.modules)) {
+        moduleEl.innerHTML =
+          '<option value="">All Modules / Exp.</option>' +
+          sub.modules
+            .map(function (m) {
+              return (
+                '<option value="' + m.number + '">Module ' + m.number + ': ' + UI.escapeHtml(m.title) + '</option>'
+              );
+            })
+            .join('');
+      } else {
+        var html = '<option value="">All Modules / Exp.</option>';
+        for (var i = 1; i <= 12; i++) {
+          html += '<option value="' + i + '">Module / Exp ' + i + '</option>';
+        }
+        moduleEl.innerHTML = html;
+      }
+      if (prev) moduleEl.value = prev;
+    }
+
     var params = new URLSearchParams(global.location.search);
     if (params.get('subject')) subjectEl.value = params.get('subject');
+    await syncModuleFilterOptions();
     if (params.get('section')) sectionEl.value = params.get('section');
     if (params.get('module')) moduleEl.value = params.get('module');
+
+    subjectEl.addEventListener('change', syncModuleFilterOptions);
 
     async function render() {
       var list = await Data.getContributions({
@@ -135,12 +161,13 @@
       el.addEventListener('change', render);
     });
 
-    document.getElementById('lib-reset-btn').addEventListener('click', function () {
+    document.getElementById('lib-reset-btn').addEventListener('click', async function () {
       searchEl.value = '';
       subjectEl.value = '';
       sectionEl.value = '';
       statusEl.value = '';
       moduleEl.value = '';
+      await syncModuleFilterOptions();
       render();
     });
 

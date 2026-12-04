@@ -98,7 +98,7 @@ public final class AiAnalysisService {
         Subject subject = noteService.getSubjectById(subjectId);
         if (subject == null) return AuthService.ServiceResult.fail(400, "Valid subjectId is required.");
         ModuleInfo mod = subject.getModule(moduleNumber);
-        if (mod == null) return AuthService.ServiceResult.fail(400, "Valid moduleNumber (1-5) is required.");
+        if (mod == null) return AuthService.ServiceResult.fail(400, "Valid moduleNumber is required for " + subject.name + ".");
 
         List<NoteContribution> matching = noteService.listContributions(null, subject.id, null, moduleNumber, null, null);
         if (matching.isEmpty()) {

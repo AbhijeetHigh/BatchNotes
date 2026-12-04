@@ -88,6 +88,20 @@ public final class AuthHandler implements HttpHandler {
                 return;
             }
 
+            if (path.endsWith("/firebase-sync") && "POST".equals(method)) {
+                String token = HttpSupport.extractBearerToken(exchange);
+                Map<String, Object> body = HttpSupport.readJsonBody(exchange);
+                AuthService.ServiceResult res = authService.syncFirebaseProfile(
+                        token,
+                        JsonUtil.asString(body, "fullName"),
+                        JsonUtil.asString(body, "email"),
+                        JsonUtil.asString(body, "studentId"),
+                        JsonUtil.asString(body, "section")
+                );
+                HttpSupport.sendServiceResult(exchange, res);
+                return;
+            }
+
             if (path.endsWith("/me") && "GET".equals(method)) {
                 Student user = HttpSupport.requireUser(exchange, authService);
                 if (user == null) return;

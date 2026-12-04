@@ -7,6 +7,8 @@ services:
     envVars:
       - key: BATCHNOTES_FRONTEND_DIR
         value: /app/frontend
+      - key: FIREBASE_PROJECT_ID
+        value: batchnotes-c3d9f
       - key: GOOGLE_CLIENT_ID
         value: 256013765665-8u4njo4m51gnhvno2jeai2rvnu36esd6.apps.googleusercontent.com
       - key: GEMINI_API_KEY

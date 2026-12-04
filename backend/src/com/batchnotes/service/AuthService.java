@@ -4,6 +4,7 @@ import com.batchnotes.config.AppConfig;
 import com.batchnotes.model.SessionToken;
 import com.batchnotes.model.Student;
 import com.batchnotes.store.FileDataStore;
+import com.batchnotes.util.FirebaseTokenVerifier;
 import com.batchnotes.util.JsonUtil;
 import com.batchnotes.util.PasswordUtil;
 
@@ -30,6 +31,7 @@ public final class AuthService {
 
     private final AppConfig config;
     private final FileDataStore store;
+    private final FirebaseTokenVerifier firebaseVerifier;
     private final SecureRandom rng = new SecureRandom();
     private volatile HttpClient httpClient;
 
@@ -40,6 +42,9 @@ public final class AuthService {
     public AuthService(AppConfig config, FileDataStore store) {
         this.config = config;
         this.store = store;
+        this.firebaseVerifier = (config != null && config.hasFirebaseAuth())
+                ? new FirebaseTokenVerifier(config.getFirebaseProjectId())
+                : null;
     }
 
     private HttpClient getHttpClient() {
@@ -358,8 +363,26 @@ public final class AuthService {
         }
     }
 
+    public ServiceResult syncFirebaseProfile(String tokenValue, String fullName, String email, String studentId, String section) {
+        Student current = authenticateToken(tokenValue);
+        if (current == null) {
+            return ServiceResult.fail(401, "Invalid or expired Firebase session. Please sign in again.");
+        }
+        String resolvedName = trim(fullName).isEmpty() ? current.fullName : trim(fullName);
+        String resolvedEmail = trim(email).isEmpty() ? current.email : normalizeEmail(email);
+        if (resolvedName.length() < 2) resolvedName = "Student";
+        return updateProfile(tokenValue, resolvedName, resolvedEmail, studentId, section);
+    }
+
     public Student authenticateToken(String tokenValue) {
         if (tokenValue == null || tokenValue.isBlank()) return null;
+
+        if (firebaseVerifier != null && FirebaseTokenVerifier.looksLikeJwt(tokenValue)) {
+            FirebaseTokenVerifier.VerifiedUser fbUser = firebaseVerifier.verify(tokenValue);
+            if (fbUser == null) return null;
+            return findOrCreateFirebaseStudent(fbUser);
+        }
+
         synchronized (store.getLock()) {
             List<SessionToken> sessions = store.loadSessions();
             Instant now = Instant.now();
@@ -383,6 +406,40 @@ public final class AuthService {
                 if (u.id.equals(userId)) return u;
             }
             return null;
+        }
+    }
+
+    private Student findOrCreateFirebaseStudent(FirebaseTokenVerifier.VerifiedUser fbUser) {
+        synchronized (store.getLock()) {
+            List<Student> users = store.loadUsers();
+            String now = Instant.now().toString();
+            for (Student u : users) {
+                if (u.id.equals(fbUser.uid)
+                        || (!fbUser.email.isEmpty() && normalizeEmail(u.email).equals(fbUser.email))) {
+                    if ((u.fullName == null || u.fullName.isBlank()) && !fbUser.name.isEmpty()) {
+                        u.fullName = fbUser.name;
+                    }
+                    u.lastLoginAt = now;
+                    store.saveUsers(users);
+                    return u;
+                }
+            }
+
+            Student created = new Student();
+            created.id = fbUser.uid;
+            created.provider = fbUser.signInProvider;
+            created.fullName = fbUser.name;
+            created.email = fbUser.email;
+            created.passwordHash = null;
+            created.studentId = "";
+            created.section = "";
+            created.profileCompleted = false;
+            created.createdAt = now;
+            created.updatedAt = now;
+            created.lastLoginAt = now;
+            users.add(created);
+            store.saveUsers(users);
+            return created;
         }
     }
 

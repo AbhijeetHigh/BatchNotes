@@ -56,6 +56,9 @@
 
     subjectEl.addEventListener('change', updateModules);
     await updateModules();
+    if (params.get('module')) {
+      moduleEl.value = params.get('module');
+    }
 
     var selectedFile = null;
 
@@ -73,7 +76,7 @@
       errBox.classList.add('hidden');
       selectedFile = file;
       dropTitle.textContent = file.name;
-      dropSub.textContent = 'Selected PDF · ' + UI.formatFileSize(file.size) + ' · Ready to upload to Java server';
+      dropSub.textContent = 'Selected PDF · ' + UI.formatFileSize(file.size) + ' · Ready to upload to Java backend';
     }
 
     dropzone.addEventListener('click', function () {
