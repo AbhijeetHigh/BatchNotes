@@ -20,9 +20,9 @@
           <a href="contribute.html" class="btn btn-primary">+ Add Note to Analyze</a>
         </div>
 
-        <div class="alert alert-warning">
+        <div class="alert alert-info">
           <div>
-            <strong>Backend integration status:</strong> AI API keys must remain on the backend server (never in browser JavaScript). The AI Desk calls the Java API; Firebase sign-in is not yet linked to Java API authorization, so analysis actions require the backend authentication bridge to be completed.
+            <strong>Backend AI verification:</strong> AI API keys stay on the Java backend server. Click <strong>Run Backend AI Analysis</strong> below to verify notes with Gemini/OpenAI (when configured) or the deterministic server preview.
           </div>
         </div>
 
@@ -37,16 +37,9 @@
           <div id="ai-empty-wrap" class="hidden"></div>
 
           <div id="ai-inspector" class="hidden">
-            <div class="form-row" style="align-items:end; margin-bottom:16px;">
-              <div class="form-group" style="margin-bottom:0;">
-                <label class="form-label" for="ai-note-select">Select Contribution</label>
-                <select class="form-select" id="ai-note-select"></select>
-              </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" data-sim-outcome="Verified">Preview: Verified</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-sim-outcome="Correction Suggested">Preview: Correction Suggested</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-sim-outcome="Needs Review">Preview: Needs Review</button>
-              </div>
+            <div class="form-group" style="margin-bottom:16px;">
+              <label class="form-label" for="ai-note-select">Select Contribution</label>
+              <select class="form-select" id="ai-note-select"></select>
             </div>
 
             <div id="ai-note-detail"></div>

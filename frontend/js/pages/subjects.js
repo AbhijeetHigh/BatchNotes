@@ -12,7 +12,15 @@
     if (!user) return;
 
     var subjects = await Data.getSubjects();
-    if (!subjects.length) return;
+    if (!subjects.length) {
+      var detail = document.getElementById('subj-detail-card');
+      if (detail) {
+        detail.innerHTML =
+          '<div class="empty-state"><h3>Subjects unavailable</h3>' +
+          '<p>Could not load subjects from the BatchNotes API. Check that the Java backend is running and reachable.</p></div>';
+      }
+      return;
+    }
 
     var params = new URLSearchParams(global.location.search);
     var activeSubjectId = params.get('subject');

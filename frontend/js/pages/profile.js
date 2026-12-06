@@ -90,9 +90,7 @@
       await UI.renderAppShell({ activeKey: 'profile', title: 'My Profile' });
       loadFields(user);
       alertBox.className = 'alert alert-success';
-      alertBox.textContent = res.backendSynced
-        ? 'Profile saved and synced with the Java backend.'
-        : 'Profile saved locally in this browser (backend sync pending connection).';
+      alertBox.textContent = 'Profile saved and synced with the Java backend.';
       UI.showToast('Profile saved.', 'success');
     });
 
@@ -102,21 +100,8 @@
 
     document.getElementById('prof-export-btn').addEventListener('click', async function () {
       var json = await Data.exportBackupJson(user);
-      var blob = new Blob([json], { type: 'application/json' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = 'batchnotes-backup.json';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      UI.downloadBlob(json, 'batchnotes-backup.json', 'application/json');
       UI.showToast('Exported BatchNotes JSON backup.', 'success');
     });
-
-    var clearBtn = document.getElementById('prof-clear-notes-btn');
-    if (clearBtn) {
-      clearBtn.classList.add('hidden');
-    }
   });
 })(window);

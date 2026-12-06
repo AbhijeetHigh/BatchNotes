@@ -6,10 +6,9 @@ import java.util.Map;
 
 public class Student {
     public String id;
-    public String provider; // "google" or "email"
+    public String provider; // "google" or "password"
     public String fullName;
     public String email;
-    public String passwordHash; // null for Google accounts
     public String studentId;
     public String section; // CSE 1 .. CSE 5
     public boolean profileCompleted;
@@ -32,19 +31,12 @@ public class Student {
         return m;
     }
 
-    public Map<String, Object> toStorageMap() {
-        Map<String, Object> m = toPublicMap();
-        m.put("passwordHash", passwordHash);
-        return m;
-    }
-
     public static Student fromMap(Map<String, Object> m) {
         Student s = new Student();
         s.id = JsonUtil.asString(m, "id");
         s.provider = JsonUtil.asString(m, "provider");
         s.fullName = JsonUtil.asString(m, "fullName");
         s.email = JsonUtil.asString(m, "email");
-        s.passwordHash = m.get("passwordHash") == null ? null : String.valueOf(m.get("passwordHash"));
         s.studentId = JsonUtil.asString(m, "studentId");
         s.section = JsonUtil.asString(m, "section");
         s.profileCompleted = JsonUtil.asBoolean(m, "profileCompleted", false);

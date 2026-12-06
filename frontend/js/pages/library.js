@@ -51,9 +51,11 @@
     if (params.get('section')) sectionEl.value = params.get('section');
     if (params.get('module')) moduleEl.value = params.get('module');
 
+    var latestSeq = 0;
     subjectEl.addEventListener('change', syncModuleFilterOptions);
 
     async function render() {
+      var seq = ++latestSeq;
       var list = await Data.getContributions({
         query: searchEl.value,
         subjectId: subjectEl.value,
@@ -61,16 +63,17 @@
         aiStatus: statusEl.value,
         moduleNumber: moduleEl.value
       });
+      if (seq !== latestSeq) return;
 
       countEl.textContent = list.length + ' result' + (list.length === 1 ? '' : 's');
 
       if (list.length === 0) {
-        var all = await Data.getContributions();
+        var hasFilters = !!(searchEl.value || subjectEl.value || sectionEl.value || statusEl.value || moduleEl.value);
         resultsEl.innerHTML =
           '<div class="empty-state">' +
-          '<h3>' + (all.length === 0 ? 'The Notes Library is empty' : 'No matching notes found') + '</h3>' +
+          '<h3>' + (!hasFilters ? 'The Notes Library is empty' : 'No matching notes found') + '</h3>' +
           '<p>' +
-          (all.length === 0
+          (!hasFilters
             ? 'There are no sample or fabricated notes here. Any interested student from CSE 1–5 can upload PDF notes to populate the library.'
             : 'Try clearing or adjusting your search filters to view other contributions.') +
           '</p>' +
@@ -123,7 +126,7 @@
                 : '') +
               '<a href="ai-desk.html?noteId=' + encodeURIComponent(n.id) + '" class="btn btn-secondary btn-sm">Open in AI Study Desk</a>' +
               (isOwner
-                ? '<button type="button" class="btn btn-danger btn-sm" data-delete-id="' + UI.escapeHtml(n.id) + '">Remove</button>'
+                ? '<button type="button" class="btn btn-danger btn-sm" data-delete-id="' + UI.escapeHtml(n.id) + '" data-delete-topic="' + UI.escapeHtml(n.topic) + '">Remove</button>'
                 : '') +
               '</div>' +
               '</div>' +
@@ -145,6 +148,8 @@
       resultsEl.querySelectorAll('[data-delete-id]').forEach(function (btn) {
         btn.addEventListener('click', async function () {
           var id = btn.getAttribute('data-delete-id');
+          var topic = btn.getAttribute('data-delete-topic') || 'this note';
+          if (!global.confirm('Remove "' + topic + '" and its PDF from the server?')) return;
           var res = await Data.deleteContribution(id);
           if (res.ok) {
             UI.showToast('Contribution removed from server.');
@@ -156,8 +161,12 @@
       });
     }
 
-    [searchEl, subjectEl, sectionEl, statusEl, moduleEl].forEach(function (el) {
-      el.addEventListener('input', render);
+    var searchTimer = null;
+    searchEl.addEventListener('input', function () {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(render, 250);
+    });
+    [subjectEl, sectionEl, statusEl, moduleEl].forEach(function (el) {
       el.addEventListener('change', render);
     });
 

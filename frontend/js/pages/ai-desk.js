@@ -20,18 +20,6 @@
     var params = new URLSearchParams(global.location.search);
     var requestedId = params.get('noteId') || '';
 
-    function downloadMarkdown(filename, content) {
-      var blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
-
     async function renderInspector() {
       var notes = await Data.getContributions();
       if (notes.length === 0) {
@@ -158,11 +146,18 @@
       var autoBtn = document.getElementById('ai-run-auto-btn');
       if (autoBtn) {
         autoBtn.addEventListener('click', async function () {
+          var originalLabel = autoBtn.textContent;
           autoBtn.disabled = true;
           autoBtn.textContent = 'Analyzing...';
-          var res = await Data.analyzeNote(note.id, '');
+          var res = await Data.analyzeNote(note.id);
+          autoBtn.disabled = false;
+          autoBtn.textContent = originalLabel;
           if (res.ok) {
-            UI.showToast('Backend AI analysis completed.', 'success');
+            if (res.warning) {
+              UI.showToast(res.warning, 'warning');
+            } else {
+              UI.showToast('Backend AI analysis completed.', 'success');
+            }
             await renderSelectedNote();
             await renderSynthesisMap();
           } else {
@@ -173,8 +168,9 @@
 
       var dlBtn = document.getElementById('ai-dl-pdf');
       if (dlBtn) {
-        dlBtn.addEventListener('click', function () {
-          Data.downloadPdf(note.id, note.fileName);
+        dlBtn.addEventListener('click', async function () {
+          var res = await Data.downloadPdf(note.id, note.fileName);
+          if (!res.ok) UI.showToast(res.error, 'danger');
         });
       }
 
@@ -192,7 +188,7 @@
             '## Rectification / Notes\n' + (note.aiReview.rectificationNote || '') + '\n\n' +
             (note.aiReview.synthesizedTopicNote ? '## Study Note\n' + note.aiReview.synthesizedTopicNote + '\n\n' : '') +
             '## References\n' + (note.aiReview.references || []).map(function (r) { return '- ' + r; }).join('\n') + '\n';
-          downloadMarkdown(safeSlug + '-ai-verified.md', md);
+          UI.downloadBlob(md, safeSlug + '-ai-verified.md', 'text/markdown;charset=utf-8');
         });
       }
     }
@@ -243,6 +239,7 @@
           btn.disabled = false;
           var outBox = document.getElementById('ai-synth-output');
           if (res.ok) {
+            if (res.warning) UI.showToast(res.warning, 'warning');
             outBox.classList.remove('hidden');
             outBox.innerHTML =
               '<div class="card" style="background:var(--bg-page);">' +
@@ -258,9 +255,10 @@
             var synthDlBtn = document.getElementById('ai-dl-synth-md');
             if (synthDlBtn) {
               synthDlBtn.addEventListener('click', function () {
-                downloadMarkdown(
+                UI.downloadBlob(
+                  res.synthesizedMarkdown || '',
                   String(res.subjectId) + '-module-' + res.moduleNumber + '-guide.md',
-                  res.synthesizedMarkdown || ''
+                  'text/markdown;charset=utf-8'
                 );
               });
             }
@@ -270,20 +268,6 @@
     }
 
     noteSelect.addEventListener('change', renderSelectedNote);
-
-    document.querySelectorAll('[data-sim-outcome]').forEach(function (btn) {
-      btn.addEventListener('click', async function () {
-        var outcome = btn.getAttribute('data-sim-outcome');
-        var res = await Data.analyzeNote(noteSelect.value, outcome);
-        if (res.ok) {
-          UI.showToast('Updated AI outcome to "' + outcome + '".', 'success');
-          await renderSelectedNote();
-          await renderSynthesisMap();
-        } else {
-          UI.showToast(res.error || 'Failed to analyze note.', 'danger');
-        }
-      });
-    });
 
     await renderInspector();
     await renderSynthesisMap();

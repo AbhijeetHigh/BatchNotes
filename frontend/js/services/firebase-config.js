@@ -49,8 +49,7 @@
     AI_STATUSES: {
       PENDING: 'Pending AI Analysis', VERIFIED: 'Verified',
       CORRECTION_SUGGESTED: 'Correction Suggested', NEEDS_REVIEW: 'Needs Review'
-    },
-    FIREBASE_CONFIG: firebaseConfig
+    }
   };
   try {
     if (!global.firebase) throw new Error('Firebase SDK did not load. Check your internet connection.');

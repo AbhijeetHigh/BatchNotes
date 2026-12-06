@@ -70,7 +70,7 @@ public final class NoteHandler implements HttpHandler {
                         q.get("contributorId")
                 );
                 List<Map<String, Object>> serialized = new ArrayList<>();
-                for (NoteContribution n : notes) serialized.add(n.toMap());
+                for (NoteContribution n : notes) serialized.add(n.toMap(false));
                 Map<String, Object> res = new LinkedHashMap<>();
                 res.put("ok", true);
                 res.put("notes", serialized);
@@ -183,7 +183,8 @@ public final class NoteHandler implements HttpHandler {
         byte[] bytes = Files.readAllBytes(pdfPath);
         HttpSupport.addCorsHeaders(exchange);
         exchange.getResponseHeaders().set("Content-Type", "application/pdf");
-        exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + note.fileName.replace("\"", "") + "\"");
+        String safeHeaderName = (note.fileName == null ? "note.pdf" : note.fileName).replaceAll("[\\r\\n\"]", "_");
+        exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + safeHeaderName + "\"");
         exchange.sendResponseHeaders(200, bytes.length);
         try (OutputStream os = exchange.getResponseBody()) {
             os.write(bytes);

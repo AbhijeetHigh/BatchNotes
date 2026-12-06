@@ -17,3 +17,10 @@
   for = "/js/*"
   [headers.values]
     Cache-Control = "public, max-age=3600"
+
+# shortcut: proxies /api/v1/* to the default Render hostname; update URL if your Render service name differs
+[[redirects]]
+  from = "/api/v1/*"
+  to = "https://batchnotes.onrender.com/api/v1/:splat"
+  status = 200
+  force = true
