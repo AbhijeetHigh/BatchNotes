@@ -52,45 +52,64 @@ public final class AiAnalysisService {
         return httpClient;
     }
 
-    public AuthService.ServiceResult analyzeNote(String noteId, String requestedOutcome) {
+    public AuthService.ServiceResult analyzeNote(String noteId) {
         if (noteId == null || noteId.isBlank()) {
             return AuthService.ServiceResult.fail(400, "noteId is required.");
         }
 
+        NoteContribution snapshot;
+        synchronized (store.getLock()) {
+            snapshot = findNote(store.loadNotes(), noteId);
+        }
+        if (snapshot == null) {
+            return AuthService.ServiceResult.fail(404, "Contribution not found.");
+        }
+
+        String combinedText = buildCombinedSource(snapshot);
+        AiCallResult aiResult = config.hasLiveAiKey()
+                ? tryLiveAiAnalysis(snapshot, combinedText)
+                : new AiCallResult(null, null);
+
+        AiReview review = aiResult.review != null
+                ? aiResult.review
+                : buildServerAnalysis(snapshot, combinedText);
+
+        NoteContribution saved;
         synchronized (store.getLock()) {
             List<NoteContribution> notes = store.loadNotes();
-            NoteContribution target = null;
-            for (NoteContribution n : notes) {
-                if (n.id.equals(noteId)) {
-                    target = n;
-                    break;
-                }
-            }
+            NoteContribution target = findNote(notes, noteId);
             if (target == null) {
                 return AuthService.ServiceResult.fail(404, "Contribution not found.");
             }
-
-            String combinedText = buildCombinedSource(target);
-            AiReview review = null;
-
-            boolean forceOutcome = requestedOutcome != null && !requestedOutcome.isBlank();
-            if (!forceOutcome && config.hasLiveAiKey()) {
-                review = tryLiveAiAnalysis(target, combinedText);
-            }
-
-            if (review == null) {
-                review = buildServerAnalysis(target, combinedText, requestedOutcome);
-            }
-
             target.aiStatus = review.outcome;
             target.aiReview = review;
             target.updatedAt = Instant.now().toString();
             store.saveNotes(notes);
+            saved = target;
+        }
 
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("note", target.toMap());
-            body.put("liveAiConfigured", config.hasLiveAiKey());
-            return AuthService.ServiceResult.ok(body);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("note", saved.toMap());
+        body.put("liveAiConfigured", config.hasLiveAiKey());
+        if (aiResult.error != null) {
+            body.put("warning", "Live AI call failed (" + aiResult.error + "); used server heuristic preview instead.");
+        }
+        return AuthService.ServiceResult.ok(body);
+    }
+
+    private static NoteContribution findNote(List<NoteContribution> notes, String noteId) {
+        for (NoteContribution n : notes) {
+            if (n.id.equals(noteId)) return n;
+        }
+        return null;
+    }
+
+    private static final class AiCallResult {
+        final AiReview review;
+        final String error;
+        AiCallResult(AiReview review, String error) {
+            this.review = review;
+            this.error = error;
         }
     }
 
@@ -129,11 +148,15 @@ public final class AiAnalysisService {
         }
 
         String synthesized = null;
+        String synthError = null;
         String mode = "server-compilation";
         if (config.hasLiveAiKey()) {
-            synthesized = tryLiveAiSynthesis(subject, mod, corpus.toString());
-            if (synthesized != null && !synthesized.isBlank()) {
+            ProviderResult live = tryLiveAiSynthesis(subject, mod, corpus.toString());
+            if (live.text != null && !live.text.isBlank()) {
+                synthesized = live.text;
                 mode = !config.getGeminiApiKey().isEmpty() ? "live-gemini-api" : "live-openai-api";
+            } else {
+                synthError = live.error;
             }
         }
 
@@ -171,6 +194,9 @@ public final class AiAnalysisService {
         out.put("topics", topics);
         out.put("mode", mode);
         out.put("synthesizedMarkdown", synthesized);
+        if (synthError != null) {
+            out.put("warning", "Live AI synthesis failed (" + synthError + "); used server compilation instead.");
+        }
         return AuthService.ServiceResult.ok(out);
     }
 
@@ -182,23 +208,17 @@ public final class AiAnalysisService {
         return sb.toString().trim();
     }
 
-    private AiReview buildServerAnalysis(NoteContribution n, String combinedText, String requestedOutcome) {
-        String outcome = normalizeOutcome(requestedOutcome);
-        String mode = (requestedOutcome != null && !requestedOutcome.isBlank())
-                ? "server-outcome-preview"
-                : "server-heuristic-preview";
-
-        if (outcome == null) {
-            if (combinedText.isBlank()) {
-                outcome = AppConfig.STATUS_NEEDS_REVIEW;
-            } else if (combinedText.toLowerCase().contains("todo")
-                    || combinedText.toLowerCase().contains("unclear")
-                    || combinedText.toLowerCase().contains("wrong")
-                    || combinedText.length() < 40) {
-                outcome = AppConfig.STATUS_CORRECTION;
-            } else {
-                outcome = AppConfig.STATUS_VERIFIED;
-            }
+    private AiReview buildServerAnalysis(NoteContribution n, String combinedText) {
+        String outcome;
+        if (combinedText.isBlank()) {
+            outcome = AppConfig.STATUS_NEEDS_REVIEW;
+        } else if (combinedText.toLowerCase().contains("todo")
+                || combinedText.toLowerCase().contains("unclear")
+                || combinedText.toLowerCase().contains("wrong")
+                || combinedText.length() < 40) {
+            outcome = AppConfig.STATUS_CORRECTION;
+        } else {
+            outcome = AppConfig.STATUS_VERIFIED;
         }
 
         String preview = combinedText.isBlank()
@@ -207,7 +227,7 @@ public final class AiAnalysisService {
 
         AiReview review = new AiReview();
         review.outcome = outcome;
-        review.mode = mode;
+        review.mode = "server-heuristic-preview";
         review.analyzedAt = Instant.now().toString();
         review.sourcePreview = preview;
         review.originalPreserved = true;
@@ -241,7 +261,7 @@ public final class AiAnalysisService {
         return null;
     }
 
-    private AiReview tryLiveAiAnalysis(NoteContribution n, String combinedText) {
+    private AiCallResult tryLiveAiAnalysis(NoteContribution n, String combinedText) {
         String prompt = "You are an academic verifier for first-year CSE engineering notes. " +
                 "Subject: " + n.subjectName + " (" + n.subjectCode + "), Module " + n.moduleNumber + " (" + n.moduleTitle + "), Topic: " + n.topic + ". " +
                 "Analyze the submitted notes text below. Verify accuracy, rectify any incorrect formulas/concepts with explanation, and return ONLY valid JSON with keys: " +
@@ -249,13 +269,15 @@ public final class AiAnalysisService {
                 "summary (string), rectificationNote (string), synthesizedTopicNote (string), references (array of strings).\n\n" +
                 "Submitted content:\n" + (combinedText.isBlank() ? "(No text extracted; filename: " + n.fileName + ")" : combinedText);
 
-        String rawJsonText = !config.getGeminiApiKey().isEmpty()
+        ProviderResult res = !config.getGeminiApiKey().isEmpty()
                 ? callGemini(prompt)
                 : callOpenAi(prompt);
-        if (rawJsonText == null || rawJsonText.isBlank()) return null;
+        if (res.text == null || res.text.isBlank()) {
+            return new AiCallResult(null, res.error != null ? res.error : "empty AI response");
+        }
 
         try {
-            String stripped = stripCodeFences(rawJsonText);
+            String stripped = stripCodeFences(res.text);
             Map<String, Object> parsed = JsonUtil.parseObject(stripped);
             String outcome = normalizeOutcome(JsonUtil.asString(parsed, "outcome"));
             if (outcome == null) outcome = AppConfig.STATUS_NEEDS_REVIEW;
@@ -270,35 +292,48 @@ public final class AiAnalysisService {
             review.synthesizedTopicNote = JsonUtil.asString(parsed, "synthesizedTopicNote");
             review.references = JsonUtil.asStringList(parsed, "references");
             review.originalPreserved = true;
-            return review;
+            return new AiCallResult(review, null);
         } catch (Exception e) {
-            return null;
+            System.err.println("Live AI JSON parse failed: " + e.getMessage());
+            return new AiCallResult(null, "invalid JSON from AI provider");
         }
     }
 
-    private String tryLiveAiSynthesis(Subject subject, ModuleInfo mod, String corpus) {
+    private ProviderResult tryLiveAiSynthesis(Subject subject, ModuleInfo mod, String corpus) {
         String prompt = "Synthesize a clean, exam-ready, topic-wise Markdown study guide for " +
                 subject.name + " (" + subject.code + "), Module " + mod.number + ": " + mod.title +
                 ", merging notes submitted by CSE sections 1–5 below. Rectify any contradictions and cite contributing sections.\n\n" + corpus;
         return !config.getGeminiApiKey().isEmpty() ? callGemini(prompt) : callOpenAi(prompt);
     }
 
-    private String callGemini(String prompt) {
+    private static final class ProviderResult {
+        final String text;
+        final String error;
+        ProviderResult(String text, String error) {
+            this.text = text;
+            this.error = error;
+        }
+    }
+
+    private ProviderResult callGemini(String prompt) {
         try {
             Map<String, Object> part = Map.of("text", prompt);
             Map<String, Object> content = Map.of("parts", List.of(part));
             Map<String, Object> payload = Map.of("contents", List.of(content));
 
-            String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" + config.getGeminiApiKey();
             HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
+                    .uri(URI.create("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"))
                     .timeout(Duration.ofSeconds(30))
                     .header("Content-Type", "application/json")
+                    .header("x-goog-api-key", config.getGeminiApiKey())
                     .POST(HttpRequest.BodyPublishers.ofString(JsonUtil.stringify(payload)))
                     .build();
 
             HttpResponse<String> resp = getHttpClient().send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return null;
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                System.err.println("Gemini API error HTTP " + resp.statusCode());
+                return new ProviderResult(null, "Gemini HTTP " + resp.statusCode());
+            }
             Map<String, Object> root = JsonUtil.parseObject(resp.body());
             Object candsObj = root.get("candidates");
             if (candsObj instanceof List<?> cands && !cands.isEmpty() && cands.get(0) instanceof Map<?, ?> c0) {
@@ -307,15 +342,18 @@ public final class AiAnalysisService {
                     Object partsObj = cm.get("parts");
                     if (partsObj instanceof List<?> parts && !parts.isEmpty() && parts.get(0) instanceof Map<?, ?> p0) {
                         Object text = p0.get("text");
-                        return text == null ? null : String.valueOf(text);
+                        return new ProviderResult(text == null ? null : String.valueOf(text), null);
                     }
                 }
             }
-        } catch (Exception ignored) {}
-        return null;
+            return new ProviderResult(null, "Gemini returned no candidates");
+        } catch (Exception e) {
+            System.err.println("Gemini request failed: " + e.getMessage());
+            return new ProviderResult(null, e.getClass().getSimpleName());
+        }
     }
 
-    private String callOpenAi(String prompt) {
+    private ProviderResult callOpenAi(String prompt) {
         try {
             Map<String, Object> msg = Map.of("role", "user", "content", prompt);
             Map<String, Object> payload = Map.of("model", "gpt-4o-mini", "messages", List.of(msg));
@@ -329,18 +367,24 @@ public final class AiAnalysisService {
                     .build();
 
             HttpResponse<String> resp = getHttpClient().send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) return null;
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                System.err.println("OpenAI API error HTTP " + resp.statusCode());
+                return new ProviderResult(null, "OpenAI HTTP " + resp.statusCode());
+            }
             Map<String, Object> root = JsonUtil.parseObject(resp.body());
             Object choicesObj = root.get("choices");
             if (choicesObj instanceof List<?> choices && !choices.isEmpty() && choices.get(0) instanceof Map<?, ?> ch0) {
                 Object msgObj = ch0.get("message");
                 if (msgObj instanceof Map<?, ?> mm) {
                     Object content = mm.get("content");
-                    return content == null ? null : String.valueOf(content);
+                    return new ProviderResult(content == null ? null : String.valueOf(content), null);
                 }
             }
-        } catch (Exception ignored) {}
-        return null;
+            return new ProviderResult(null, "OpenAI returned no choices");
+        } catch (Exception e) {
+            System.err.println("OpenAI request failed: " + e.getMessage());
+            return new ProviderResult(null, e.getClass().getSimpleName());
+        }
     }
 
     private static String stripCodeFences(String raw) {

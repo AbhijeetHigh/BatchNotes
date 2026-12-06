@@ -51,8 +51,7 @@ public final class AiHandler implements HttpHandler {
             if ("/api/v1/ai/analyze".equals(path) && "POST".equals(method)) {
                 Map<String, Object> body = HttpSupport.readJsonBody(exchange);
                 String noteId = JsonUtil.asString(body, "noteId");
-                String outcome = JsonUtil.asString(body, "outcome");
-                AuthService.ServiceResult res = aiService.analyzeNote(noteId, outcome);
+                AuthService.ServiceResult res = aiService.analyzeNote(noteId);
                 HttpSupport.sendServiceResult(exchange, res);
                 return;
             }

@@ -12,6 +12,7 @@ import java.util.zip.Inflater;
  */
 public final class PdfTextExtractor {
 
+    private static final int MAX_EXTRACTED_CHARS = 12000;
     private static final Pattern PAREN_TEXT = Pattern.compile("\\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\\)\\s*(?:Tj|'|\\\")");
     private static final Pattern TJ_ARRAY = Pattern.compile("\\[(.*?)\\]\\s*TJ", Pattern.DOTALL);
     private static final Pattern INNER_PAREN = Pattern.compile("\\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\\)");
@@ -26,15 +27,26 @@ public final class PdfTextExtractor {
 
         // 1. Scan all stream ... endstream blocks
         int idx = 0;
-        while (idx < raw.length()) {
+        while (idx < raw.length() && extracted.length() < MAX_EXTRACTED_CHARS) {
             int streamStart = raw.indexOf("stream", idx);
             if (streamStart < 0) break;
+
+            boolean validBefore = streamStart == 0
+                    || Character.isWhitespace(raw.charAt(streamStart - 1))
+                    || raw.charAt(streamStart - 1) == '>';
+            int afterKeyword = streamStart + 6;
+            boolean validAfter = afterKeyword < raw.length()
+                    && (raw.charAt(afterKeyword) == '\r' || raw.charAt(afterKeyword) == '\n');
+            if (!validBefore || !validAfter) {
+                idx = afterKeyword;
+                continue;
+            }
 
             int dictStart = Math.max(0, streamStart - 300);
             String dict = raw.substring(dictStart, streamStart);
             boolean flate = dict.contains("/FlateDecode");
 
-            int dataStart = streamStart + 6;
+            int dataStart = afterKeyword;
             if (dataStart < raw.length() && raw.charAt(dataStart) == '\r') dataStart++;
             if (dataStart < raw.length() && raw.charAt(dataStart) == '\n') dataStart++;
 
@@ -63,8 +75,8 @@ public final class PdfTextExtractor {
         }
 
         String cleaned = extracted.toString().replaceAll("\\s+", " ").trim();
-        if (cleaned.length() > 12000) {
-            cleaned = cleaned.substring(0, 12000);
+        if (cleaned.length() > MAX_EXTRACTED_CHARS) {
+            cleaned = cleaned.substring(0, MAX_EXTRACTED_CHARS);
         }
         return cleaned;
     }
@@ -94,14 +106,14 @@ public final class PdfTextExtractor {
 
     private static void extractOperators(String content, StringBuilder out) {
         Matcher m1 = PAREN_TEXT.matcher(content);
-        while (m1.find()) {
+        while (m1.find() && out.length() < MAX_EXTRACTED_CHARS) {
             String t = unescapePdfString(m1.group(1));
             if (!t.isBlank()) out.append(t).append(' ');
         }
         Matcher m2 = TJ_ARRAY.matcher(content);
-        while (m2.find()) {
+        while (m2.find() && out.length() < MAX_EXTRACTED_CHARS) {
             Matcher inner = INNER_PAREN.matcher(m2.group(1));
-            while (inner.find()) {
+            while (inner.find() && out.length() < MAX_EXTRACTED_CHARS) {
                 String t = unescapePdfString(inner.group(1));
                 if (!t.isBlank()) out.append(t);
             }
