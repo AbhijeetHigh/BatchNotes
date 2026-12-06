@@ -1,0 +1,243 @@
+"use client";
+
+import { updateProfile as fbUpdateProfile } from "firebase/auth";
+import { Download, LogOut } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
+import { AppShell } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthContext";
+import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
+import { StatusBadge } from "@/components/StatusBadge";
+import { useToast } from "@/components/ToastProvider";
+import { PageEnter } from "@/components/WorkspaceMotion";
+import { fetchNotes, saveProfile } from "@/lib/api";
+import { auth } from "@/lib/firebase";
+import { SECTIONS, type NoteContribution } from "@/lib/subjects";
+import { downloadBlob, formatDate } from "@/lib/utils";
+
+export default function ProfilePage() {
+  const { user, refreshProfile, signOut } = useAuth();
+  const { showToast } = useToast();
+
+  const [fullName, setFullName] = useState("");
+  const [studentId, setStudentId] = useState("");
+  const [section, setSection] = useState("");
+  const [mine, setMine] = useState<NoteContribution[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [savedMsg, setSavedMsg] = useState("");
+  const [errors, setErrors] = useState<FormErrorItem[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    setFullName(user.fullName || "");
+    setStudentId(user.studentId || "");
+    setSection(user.section || "");
+    fetchNotes({ contributorId: user.id }).then((res) => {
+      if (res.ok) setMine(res.notes);
+    });
+  }, [user]);
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavedMsg("");
+    const errs: FormErrorItem[] = [];
+    if (fullName.trim().length < 2) errs.push({ fieldId: "prof-name", message: "Enter your full name." });
+    if (studentId.trim().length < 3) {
+      errs.push({ fieldId: "prof-student-id", message: "Enter a valid Student ID (at least 3 characters)." });
+    }
+    if (!section) errs.push({ fieldId: "prof-section", message: "Select a valid section (CSE 1 to CSE 5)." });
+    setErrors(errs);
+    if (errs.length > 0) return;
+
+    setBusy(true);
+    try {
+      if (auth?.currentUser && fullName.trim() !== auth.currentUser.displayName) {
+        await fbUpdateProfile(auth.currentUser, { displayName: fullName.trim() });
+      }
+      const res = await saveProfile({
+        fullName: fullName.trim(),
+        studentId: studentId.trim(),
+        section,
+      });
+      if (!res.ok) {
+        setErrors([{ message: res.error }]);
+        return;
+      }
+      await refreshProfile();
+      setSavedMsg("Profile saved and synced with the FastAPI backend.");
+      showToast("Profile updated.", "success");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExport = async () => {
+    const notesRes = await fetchNotes();
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      student: user,
+      contributions: notesRes.ok ? notesRes.notes : [],
+    };
+    downloadBlob(JSON.stringify(payload, null, 2), "batchnotes-backup.json", "application/json");
+    showToast("Exported BatchNotes JSON backup.", "success");
+  };
+
+  return (
+    <AppShell title="My Profile">
+      <PageEnter className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
+          <div>
+            <h1 className="font-serif text-3xl font-bold text-fg">My Profile</h1>
+            <p className="mt-1 text-sm text-fg-muted">View and update your student profile synced across devices.</p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={handleExport}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-bold text-fg hover:bg-sunken"
+            >
+              <Download className="size-3.5" aria-hidden="true" />
+              Export JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-bold text-fg hover:bg-sunken"
+            >
+              <LogOut className="size-3.5" aria-hidden="true" />
+              Sign Out
+            </button>
+          </div>
+        </div>
+
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <section className="rounded-xl border border-border bg-surface p-6 shadow-xs">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-serif text-xl font-bold text-fg">Student Details</h2>
+                <p className="text-xs text-fg-muted">Updates verify Student ID uniqueness server-side.</p>
+              </div>
+              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
+                {user?.provider === "google" ? "Google Account" : "Email & Password"}
+              </span>
+            </div>
+
+            {savedMsg && (
+              <div className="mb-4 rounded-lg border border-success/30 bg-success-soft px-3.5 py-2.5 text-xs font-medium text-success">
+                {savedMsg}
+              </div>
+            )}
+
+            <div className="mb-4">
+              <FormErrorSummary errors={errors} />
+            </div>
+
+            <form onSubmit={handleSave} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="prof-name" className="mb-1 block text-xs font-bold text-fg">
+                  Full Name
+                </label>
+                <input
+                  id="prof-name"
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="prof-student-id" className="mb-1 block text-xs font-bold text-fg">
+                    Student ID
+                  </label>
+                  <input
+                    id="prof-student-id"
+                    type="text"
+                    value={studentId}
+                    onChange={(e) => setStudentId(e.target.value)}
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-fg uppercase focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="prof-section" className="mb-1 block text-xs font-bold text-fg">
+                    Section
+                  </label>
+                  <select
+                    id="prof-section"
+                    value={section}
+                    onChange={(e) => setSection(e.target.value)}
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                  >
+                    <option value="">Select section...</option>
+                    {SECTIONS.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="prof-email" className="mb-1 block text-xs font-bold text-fg">
+                  Email
+                </label>
+                <input
+                  id="prof-email"
+                  type="email"
+                  value={user?.email || ""}
+                  readOnly
+                  className="w-full rounded-lg border border-border bg-sunken px-3 py-2 text-sm text-fg-muted"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {busy ? "Saving..." : "Save Profile Changes"}
+              </button>
+            </form>
+          </section>
+
+          <section className="rounded-xl border border-border bg-surface p-6 shadow-xs">
+            <h2 className="font-serif text-xl font-bold text-fg">Your Contribution History</h2>
+            <p className="mt-0.5 text-xs text-fg-muted">Notes submitted from your student account.</p>
+
+            {mine.length === 0 ? (
+              <div className="mt-4 rounded-xl border border-dashed border-border-strong bg-bg p-8 text-center">
+                <p className="font-serif text-base font-bold text-fg">No contributions yet</p>
+                <p className="mt-1 text-xs text-fg-muted">PDFs you upload will appear here.</p>
+                <Link
+                  href="/contribute"
+                  className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary"
+                >
+                  Contribute Notes
+                </Link>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-2.5">
+                {mine.map((n) => (
+                  <div
+                    key={n.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-bg p-3.5"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-fg">{n.topic}</p>
+                      <p className="mt-0.5 text-xs text-fg-muted">
+                        {n.subjectName}, Module {n.moduleNumber}, {formatDate(n.createdAt)}
+                      </p>
+                    </div>
+                    <StatusBadge status={n.aiStatus} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </PageEnter>
+    </AppShell>
+  );
+}

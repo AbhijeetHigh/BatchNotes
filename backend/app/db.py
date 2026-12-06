@@ -1,0 +1,160 @@
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import sqlite3
+from typing import Iterator
+
+from .subjects import SECTIONS, STATUS_CORRECTION, STATUS_NEEDS_REVIEW, STATUS_PENDING, STATUS_VERIFIED, SUBJECTS
+
+
+class Database:
+    """SQLite persistence for students and note contributions."""
+
+    def __init__(self, data_dir: Path) -> None:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        self.db_path = data_dir / "batchnotes.db"
+        with self.connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS students (
+                    id TEXT PRIMARY KEY,
+                    provider TEXT NOT NULL,
+                    full_name TEXT NOT NULL,
+                    email TEXT NOT NULL,
+                    student_id TEXT NOT NULL DEFAULT '',
+                    section TEXT NOT NULL DEFAULT '',
+                    profile_completed INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id
+                    ON students(student_id) WHERE student_id != '';
+
+                CREATE TABLE IF NOT EXISTS notes (
+                    id TEXT PRIMARY KEY,
+                    subject_id TEXT NOT NULL,
+                    subject_code TEXT NOT NULL,
+                    subject_name TEXT NOT NULL,
+                    module_number INTEGER NOT NULL,
+                    module_title TEXT NOT NULL,
+                    topic TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    source_text TEXT NOT NULL DEFAULT '',
+                    extracted_pdf_text TEXT NOT NULL DEFAULT '',
+                    file_name TEXT NOT NULL,
+                    file_size_bytes INTEGER NOT NULL,
+                    file_type TEXT NOT NULL,
+                    storage_rel_path TEXT NOT NULL,
+                    contributor_id TEXT NOT NULL,
+                    contributor_name TEXT NOT NULL,
+                    contributor_student_id TEXT NOT NULL,
+                    contributor_section TEXT NOT NULL,
+                    ai_status TEXT NOT NULL,
+                    ai_review_json TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_notes_subject_mod ON notes(subject_id, module_number);
+                CREATE INDEX IF NOT EXISTS idx_notes_contributor ON notes(contributor_id);
+                """
+            )
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(self.db_path, timeout=15)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    @staticmethod
+    def student_row_to_dict(row: sqlite3.Row) -> dict:
+        return {
+            "id": row["id"],
+            "provider": row["provider"],
+            "fullName": row["full_name"],
+            "email": row["email"],
+            "studentId": row["student_id"],
+            "section": row["section"],
+            "profileCompleted": bool(row["profile_completed"]),
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    @staticmethod
+    def note_row_to_dict(row: sqlite3.Row, include_extracted_text: bool = True) -> dict:
+        has_file = bool(row["storage_rel_path"])
+        out = {
+            "id": row["id"],
+            "subjectId": row["subject_id"],
+            "subjectCode": row["subject_code"],
+            "subjectName": row["subject_name"],
+            "moduleNumber": row["module_number"],
+            "moduleTitle": row["module_title"],
+            "topic": row["topic"],
+            "description": row["description"],
+            "sourceText": row["source_text"],
+            "fileName": row["file_name"],
+            "fileSizeBytes": row["file_size_bytes"],
+            "fileType": row["file_type"],
+            "hasFileOnDisk": has_file,
+            "downloadUrl": f"/api/v1/notes/{row['id']}/download" if has_file else "",
+            "contributorId": row["contributor_id"],
+            "contributorName": row["contributor_name"],
+            "contributorStudentId": row["contributor_student_id"],
+            "contributorSection": row["contributor_section"],
+            "aiStatus": row["ai_status"],
+            "aiReview": json.loads(row["ai_review_json"]) if row["ai_review_json"] else None,
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+        if include_extracted_text:
+            out["extractedPdfText"] = row["extracted_pdf_text"]
+        return out
+
+    def get_stats(self, user_id: str) -> dict:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT ai_status, subject_id, contributor_section, contributor_id FROM notes"
+            ).fetchall()
+
+        by_subject = {s["id"]: 0 for s in SUBJECTS}
+        by_section = {sec: 0 for sec in SECTIONS}
+        verified = correction = review = pending = mine = 0
+
+        for r in rows:
+            st = r["ai_status"]
+            if st == STATUS_VERIFIED:
+                verified += 1
+            elif st == STATUS_CORRECTION:
+                correction += 1
+            elif st == STATUS_NEEDS_REVIEW:
+                review += 1
+            else:
+                pending += 1
+
+            if r["contributor_id"] == user_id:
+                mine += 1
+            if r["subject_id"] in by_subject:
+                by_subject[r["subject_id"]] += 1
+            if r["contributor_section"] in by_section:
+                by_section[r["contributor_section"]] += 1
+
+        return {
+            "totalNotes": len(rows),
+            "myContributions": mine,
+            "verifiedCount": verified,
+            "correctionCount": correction,
+            "reviewCount": review,
+            "pendingCount": pending,
+            "subjectCount": len(SUBJECTS),
+            "sectionCount": len(SECTIONS),
+            "bySubject": by_subject,
+            "bySection": by_section,
+        }

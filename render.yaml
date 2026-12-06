@@ -5,10 +5,10 @@ services:
     plan: free
     healthCheckPath: /api/v1/health
     envVars:
-      - key: BATCHNOTES_FRONTEND_DIR
-        value: /app/frontend
       - key: FIREBASE_PROJECT_ID
         value: batchnotes-c3d9f
+      - key: CORS_ORIGINS
+        value: "*"
       - key: GEMINI_API_KEY
         sync: false
       - key: OPENAI_API_KEY

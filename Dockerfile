@@ -1,16 +1,14 @@
-FROM eclipse-temurin:21-jdk-alpine
+FROM python:3.13-slim
 
 WORKDIR /app
 
-COPY backend ./backend
-COPY frontend ./frontend
+COPY backend/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
-RUN mkdir -p /app/backend/out /app/backend/data /app/backend/uploads \
-    && find /app/backend/src -name "*.java" > /tmp/sources.txt \
-    && javac -encoding UTF-8 -d /app/backend/out @/tmp/sources.txt \
-    && rm /tmp/sources.txt
+COPY backend/app ./app
+RUN mkdir -p /app/data /app/uploads
 
-ENV BATCHNOTES_FRONTEND_DIR=/app/frontend
-EXPOSE 8080
+ENV BATCHNOTES_BACKEND_DIR=/app
+EXPOSE 8000
 
-CMD ["java", "-cp", "/app/backend/out", "com.batchnotes.BatchNotesServer"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

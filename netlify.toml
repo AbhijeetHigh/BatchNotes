@@ -1,6 +1,7 @@
 [build]
-  publish = "frontend"
-  command = ""
+  base = "frontend"
+  command = "npm run build"
+  publish = ".next"
 
 [build.environment]
   NODE_VERSION = "20"
@@ -12,11 +13,6 @@
     Referrer-Policy = "strict-origin-when-cross-origin"
     X-Frame-Options = "SAMEORIGIN"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
-
-[[headers]]
-  for = "/js/*"
-  [headers.values]
-    Cache-Control = "public, max-age=3600"
 
 # shortcut: proxies /api/v1/* to the default Render hostname; update URL if your Render service name differs
 [[redirects]]

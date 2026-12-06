@@ -1,0 +1,251 @@
+"use client";
+
+import { AnimatePresence, motion } from "motion/react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthContext";
+import { StatusBadge } from "@/components/StatusBadge";
+import { AnimatedCategoryTabs, PageEnter } from "@/components/WorkspaceMotion";
+import { fetchNotes, fetchStats, fetchSubjects } from "@/lib/api";
+import type { NoteContribution, NoteStats, Subject } from "@/lib/subjects";
+import { cn } from "@/lib/utils";
+
+function SubjectsContent() {
+  const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const initialSubject = searchParams.get("subject") || "";
+
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [stats, setStats] = useState<NoteStats | null>(null);
+  const [activeCategory, setActiveCategory] = useState("All");
+  const [activeSubjectId, setActiveSubjectId] = useState(initialSubject);
+  const [subjectNotes, setSubjectNotes] = useState<NoteContribution[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    Promise.all([fetchSubjects(), fetchStats()]).then(([subs, st]) => {
+      setSubjects(subs);
+      if (st) setStats(st);
+      setActiveSubjectId((prev) => {
+        if (prev && subs.some((s) => s.id === prev)) return prev;
+        return subs[0]?.id ?? "";
+      });
+    });
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !activeSubjectId) return;
+    fetchNotes({ subjectId: activeSubjectId }).then((res) => {
+      if (res.ok) setSubjectNotes(res.notes);
+    });
+  }, [user, activeSubjectId]);
+
+  const categories = ["All", ...Array.from(new Set(subjects.map((s) => s.category || "Theory")))];
+  const visibleSubjects =
+    activeCategory === "All" ? subjects : subjects.filter((s) => (s.category || "Theory") === activeCategory);
+  const activeSub = subjects.find((s) => s.id === activeSubjectId) ?? subjects[0];
+
+  return (
+    <AppShell title="Subjects & Modules">
+      <PageEnter className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
+          <div>
+            <h1 className="font-serif text-3xl font-bold text-fg">Subjects &amp; Modules</h1>
+            <p className="mt-1 text-sm text-fg-muted">
+              MAKAUT First-Year (2026-27) Theory, Practical/Lab, Mandatory, and Sessional courses.
+            </p>
+          </div>
+          {activeSub && (
+            <Link
+              href={`/contribute?subject=${encodeURIComponent(activeSub.id)}`}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary transition-opacity hover:opacity-90"
+            >
+              + Contribute to {activeSub.shortName}
+            </Link>
+          )}
+        </div>
+
+        <AnimatedCategoryTabs
+          ariaLabel="Course categories"
+          layoutId="subjectsCategoryTabs"
+          value={activeCategory}
+          onChange={setActiveCategory}
+          options={categories.map((cat) => ({
+            value: cat,
+            label: cat,
+            count:
+              cat === "All"
+                ? subjects.length
+                : subjects.filter((s) => (s.category || "Theory") === cat).length,
+          }))}
+        />
+
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {visibleSubjects.map((s) => {
+            const selected = activeSub?.id === s.id;
+            const cnt = stats?.bySubject?.[s.id] ?? 0;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setActiveSubjectId(s.id)}
+                className={cn(
+                  "flex flex-col justify-between rounded-xl border p-4 text-left transition-colors",
+                  selected
+                    ? "border-primary bg-primary/10"
+                    : "border-border bg-surface hover:border-primary/50 hover:bg-bg",
+                )}
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-bold text-primary">
+                    {s.code}
+                  </span>
+                  <span className="rounded-full bg-sunken px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-fg-muted">
+                    {cnt}
+                  </span>
+                </div>
+                <p className="mt-2.5 font-serif text-base font-bold text-fg">{s.shortName}</p>
+                <p className="mt-0.5 text-[11px] text-fg-subtle">
+                  {s.category}, {s.modules.length} units
+                </p>
+              </button>
+            );
+          })}
+        </section>
+
+        <AnimatePresence mode="wait">
+          {activeSub && (
+            <motion.section
+              key={activeSub.id}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+              className="rounded-xl border border-border bg-surface p-5 shadow-xs"
+            >
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+                      {activeSub.code}
+                    </span>
+                    <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
+                      {activeSub.category}
+                    </span>
+                    <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
+                      {activeSub.semesterNote}
+                    </span>
+                  </div>
+                  <h2 className="font-serif text-2xl font-bold text-fg">{activeSub.name}</h2>
+                  <p className="mt-1 text-sm text-fg-muted">{activeSub.description}</p>
+                </div>
+                <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-bold tabular-nums text-accent">
+                  {subjectNotes.length} submission{subjectNotes.length === 1 ? "" : "s"}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-bg text-xs font-semibold text-fg-subtle">
+                      <th className="px-3 py-2.5 font-bold">Module</th>
+                      <th className="px-3 py-2.5 font-bold">Syllabus Focus</th>
+                      <th className="px-3 py-2.5 font-bold">Contributions</th>
+                      <th className="px-3 py-2.5 font-bold">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeSub.modules.map((m) => {
+                      const modCount = subjectNotes.filter((n) => n.moduleNumber === m.number).length;
+                      return (
+                        <tr key={m.number} className="border-b border-border/70">
+                          <td className="px-3 py-2.5 font-bold text-fg">Module {m.number}</td>
+                          <td className="px-3 py-2.5 text-fg-muted">{m.title}</td>
+                          <td className="px-3 py-2.5 font-mono text-xs tabular-nums text-fg-muted">
+                            {modCount} note{modCount === 1 ? "" : "s"}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex gap-3 text-xs font-bold">
+                              <Link
+                                href={`/library?subject=${encodeURIComponent(activeSub.id)}&module=${m.number}`}
+                                className="text-primary hover:underline"
+                              >
+                                Library
+                              </Link>
+                              <Link
+                                href={`/contribute?subject=${encodeURIComponent(activeSub.id)}&module=${m.number}`}
+                                className="text-accent hover:underline"
+                              >
+                                Upload
+                              </Link>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </motion.section>
+          )}
+        </AnimatePresence>
+
+        {activeSub && (
+          <section className="rounded-xl border border-border bg-surface p-5 shadow-xs">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-serif text-xl font-bold text-fg">
+                {activeSub.name}: Contributed Notes
+              </h2>
+              <Link
+                href={`/library?subject=${encodeURIComponent(activeSub.id)}`}
+                className="text-xs font-bold text-primary hover:underline"
+              >
+                Open in Library
+              </Link>
+            </div>
+            {subjectNotes.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border-strong bg-bg p-8 text-center">
+                <p className="font-serif text-base font-bold text-fg">No notes for {activeSub.shortName} yet</p>
+                <p className="mt-1 text-xs text-fg-muted">
+                  Be the first student in CSE 1–5 to upload notes for this subject.
+                </p>
+                <Link
+                  href={`/contribute?subject=${encodeURIComponent(activeSub.id)}`}
+                  className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary"
+                >
+                  Upload {activeSub.shortName} Notes
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {subjectNotes.map((n) => (
+                  <div key={n.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-bg p-3.5">
+                    <div>
+                      <p className="text-sm font-bold text-fg">
+                        Module {n.moduleNumber}: {n.topic}
+                      </p>
+                      <p className="mt-0.5 text-xs text-fg-muted">
+                        {n.contributorSection}, {n.contributorName}, {n.fileName}
+                      </p>
+                    </div>
+                    <StatusBadge status={n.aiStatus} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </PageEnter>
+    </AppShell>
+  );
+}
+
+export default function SubjectsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-sm text-fg-muted">Loading subjects...</div>}>
+      <SubjectsContent />
+    </Suspense>
+  );
+}

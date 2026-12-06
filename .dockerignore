@@ -1,6 +1,8 @@
 .git
-backend/out
-backend/out-test
-backend/data/*.json
-backend/uploads/*
+backend/.venv
+backend/data
+backend/uploads
+**/__pycache__
+.pytest_cache
+frontend
 *.log
