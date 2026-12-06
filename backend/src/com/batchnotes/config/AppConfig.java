@@ -77,7 +77,6 @@ public final class AppConfig {
     }
 
     public int getPort() { return port; }
-    public Path getBackendDir() { return backendDir; }
     public Path getDataDir() { return dataDir; }
     public Path getUploadsDir() { return uploadsDir; }
     public Path getFrontendDir() { return frontendDir; }

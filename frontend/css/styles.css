@@ -957,37 +957,16 @@ table.data-table th {
   background-color: var(--success);
 }
 
+.toast.toast-warning {
+  background-color: var(--warning);
+}
+
 .toast.toast-danger {
   background-color: var(--danger);
 }
 
 .hidden {
   display: none !important;
-}
-
-/* ==========================================================================
-   Modal
-   ========================================================================== */
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  z-index: 50;
-}
-
-.modal {
-  width: 100%;
-  max-width: 440px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  padding: 24px;
-  box-shadow: var(--shadow-md);
 }
 
 /* ==========================================================================

@@ -100,15 +100,7 @@
 
     document.getElementById('prof-export-btn').addEventListener('click', async function () {
       var json = await Data.exportBackupJson(user);
-      var blob = new Blob([json], { type: 'application/json' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = 'batchnotes-backup.json';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      UI.downloadBlob(json, 'batchnotes-backup.json', 'application/json');
       UI.showToast('Exported BatchNotes JSON backup.', 'success');
     });
   });

@@ -12,8 +12,7 @@
     { group: 'Workspace', label: 'Contribute Notes', href: 'contribute.html', key: 'contribute', icon: '&#8679;' },
     { group: 'Workspace', label: 'AI Study Desk', href: 'ai-desk.html', key: 'ai-desk', icon: '&#10022;' },
     { group: 'Workspace', label: 'Subjects & Modules', href: 'subjects.html', key: 'subjects', icon: '&#128193;' },
-    { group: 'Account & System', label: 'My Profile', href: 'profile.html', key: 'profile', icon: '&#9786;' },
-    { group: 'Account & System', label: 'Architecture & API', href: 'architecture.html', key: 'architecture', icon: '&#9881;' }
+    { group: 'Account', label: 'My Profile', href: 'profile.html', key: 'profile', icon: '&#9786;' }
   ];
 
   function escapeHtml(value) {
@@ -55,6 +54,18 @@
     if (aiStatus === statuses.CORRECTION_SUGGESTED) return 'badge badge-warning';
     if (aiStatus === statuses.NEEDS_REVIEW) return 'badge badge-danger';
     return 'badge badge-info';
+  }
+
+  function downloadBlob(data, filename, mimeType) {
+    var blob = data instanceof global.Blob ? data : new global.Blob([data], { type: mimeType || 'application/octet-stream' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   function showToast(message, variant) {
@@ -213,6 +224,7 @@
     formatFileSize: formatFileSize,
     statusBadgeClass: statusBadgeClass,
     showToast: showToast,
+    downloadBlob: downloadBlob,
     populateSectionOptions: populateSectionOptions,
     populateSubjectOptions: populateSubjectOptions,
     renderAppShell: renderAppShell

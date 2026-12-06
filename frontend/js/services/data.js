@@ -77,14 +77,7 @@
         return { ok: false, error: errBody.error || 'Failed to download PDF from server (' + resp.status + ').' };
       }
       var blob = await resp.blob();
-      var blobUrl = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = blobUrl;
-      a.download = fileName || 'batchnotes.pdf';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(blobUrl);
+      BatchNotes.UI.downloadBlob(blob, fileName || 'batchnotes.pdf');
       return { ok: true };
     } catch (error) {
       return { ok: false, error: 'Cannot reach the BatchNotes server to download this PDF.' };

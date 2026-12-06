@@ -20,14 +20,13 @@
   BatchNotes.Config = {
     APP_NAME: 'BatchNotes',
     DEPARTMENT: 'Computer Science & Engineering (CSE)',
-    MODE: 'firebase-auth-local-profile',
+    MODE: 'firebase-auth-java-backend',
     API_BASE_URL: apiBase.replace(/\/$/, ''),
     SECTIONS: ['CSE 1', 'CSE 2', 'CSE 3', 'CSE 4', 'CSE 5'],
     AI_STATUSES: {
       PENDING: 'Pending AI Analysis', VERIFIED: 'Verified',
       CORRECTION_SUGGESTED: 'Correction Suggested', NEEDS_REVIEW: 'Needs Review'
-    },
-    FIREBASE_CONFIG: firebaseConfig
+    }
   };
   try {
     if (!global.firebase) throw new Error('Firebase SDK did not load. Check your internet connection.');

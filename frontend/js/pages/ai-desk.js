@@ -20,18 +20,6 @@
     var params = new URLSearchParams(global.location.search);
     var requestedId = params.get('noteId') || '';
 
-    function downloadMarkdown(filename, content) {
-      var blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
-
     async function renderInspector() {
       var notes = await Data.getContributions();
       if (notes.length === 0) {
@@ -200,7 +188,7 @@
             '## Rectification / Notes\n' + (note.aiReview.rectificationNote || '') + '\n\n' +
             (note.aiReview.synthesizedTopicNote ? '## Study Note\n' + note.aiReview.synthesizedTopicNote + '\n\n' : '') +
             '## References\n' + (note.aiReview.references || []).map(function (r) { return '- ' + r; }).join('\n') + '\n';
-          downloadMarkdown(safeSlug + '-ai-verified.md', md);
+          UI.downloadBlob(md, safeSlug + '-ai-verified.md', 'text/markdown;charset=utf-8');
         });
       }
     }
@@ -267,9 +255,10 @@
             var synthDlBtn = document.getElementById('ai-dl-synth-md');
             if (synthDlBtn) {
               synthDlBtn.addEventListener('click', function () {
-                downloadMarkdown(
+                UI.downloadBlob(
+                  res.synthesizedMarkdown || '',
                   String(res.subjectId) + '-module-' + res.moduleNumber + '-guide.md',
-                  res.synthesizedMarkdown || ''
+                  'text/markdown;charset=utf-8'
                 );
               });
             }
