@@ -124,12 +124,16 @@ public final class MultipartUtil {
 
     private static String extractParam(String header, String paramName) {
         String key = paramName + "=\"";
-        int idx = header.indexOf(key);
-        if (idx < 0) return null;
-        int start = idx + key.length();
-        int end = header.indexOf('"', start);
-        if (end < 0) return null;
-        return header.substring(start, end);
+        int idx = 0;
+        while ((idx = header.indexOf(key, idx)) >= 0) {
+            if (idx == 0 || Character.isWhitespace(header.charAt(idx - 1)) || header.charAt(idx - 1) == ';') {
+                int start = idx + key.length();
+                int end = header.indexOf('"', start);
+                return end < 0 ? null : header.substring(start, end);
+            }
+            idx += key.length();
+        }
+        return null;
     }
 
     private static int indexOf(byte[] haystack, byte[] needle, int from) {

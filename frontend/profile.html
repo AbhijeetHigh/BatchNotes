@@ -15,7 +15,7 @@
         <div class="page-header">
           <div>
             <h1>My Profile</h1>
-            <p>View and update your student details stored locally in this browser.</p>
+            <p>View and update your student details synced with the BatchNotes backend.</p>
           </div>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
             <button type="button" id="prof-export-btn" class="btn btn-secondary">Export Local JSON</button>
@@ -28,7 +28,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Student Details</h2>
-                <p class="card-subtitle">Changes immediately update your active local profile.</p>
+                <p class="card-subtitle">Changes update your profile on the backend.</p>
               </div>
               <span id="prof-provider-badge" class="badge badge-accent"></span>
             </div>
@@ -67,7 +67,6 @@
                 <h2 class="card-title">Your Contribution History</h2>
                 <p class="card-subtitle">Notes submitted from this student profile.</p>
               </div>
-              <button type="button" id="prof-clear-notes-btn" class="btn btn-danger btn-sm">Clear Local Notes</button>
             </div>
             <div id="prof-history"></div>
           </section>

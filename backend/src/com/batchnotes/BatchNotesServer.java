@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
@@ -27,16 +28,22 @@ public final class BatchNotesServer {
 
     private final HttpServer server;
     private final AppConfig config;
+    private final ExecutorService executor;
 
     public BatchNotesServer(AppConfig config) throws IOException {
+        this(config, null, null);
+    }
+
+    public BatchNotesServer(AppConfig config, FileDataStore customStore, AuthService customAuthService) throws IOException {
         this.config = config;
-        FileDataStore store = new FileDataStore(config);
-        AuthService authService = new AuthService(config, store);
+        FileDataStore store = customStore != null ? customStore : new FileDataStore(config);
+        AuthService authService = customAuthService != null ? customAuthService : new AuthService(config, store);
         NoteService noteService = new NoteService(store);
         AiAnalysisService aiService = new AiAnalysisService(config, store, noteService);
 
         this.server = HttpServer.create(new InetSocketAddress(config.getPort()), 0);
-        this.server.setExecutor(Executors.newFixedThreadPool(8));
+        this.executor = Executors.newFixedThreadPool(8);
+        this.server.setExecutor(this.executor);
 
         this.server.createContext("/api/v1/health", exchange -> {
             if (HttpSupport.handlePreflight(exchange)) return;
@@ -48,7 +55,7 @@ public final class BatchNotesServer {
             ));
         });
 
-        this.server.createContext("/api/v1/auth", new AuthHandler(config, authService));
+        this.server.createContext("/api/v1/auth", new AuthHandler(authService));
         this.server.createContext("/api/v1/subjects", new SubjectHandler(noteService));
         this.server.createContext("/api/v1/notes", new NoteHandler(authService, noteService));
         this.server.createContext("/api/v1/ai", new AiHandler(config, authService, aiService));
@@ -64,6 +71,7 @@ public final class BatchNotesServer {
 
     public void stop() {
         server.stop(0);
+        executor.shutdownNow();
     }
 
     public int getPort() {

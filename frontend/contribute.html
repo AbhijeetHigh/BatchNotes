@@ -111,7 +111,7 @@
             <div class="card">
               <h2 class="card-title" style="margin-bottom:8px;">PDF Storage &amp; Backend Status</h2>
               <p style="font-size:13px; color:var(--text-secondary);">
-                PDF files are uploaded to the Java backend when its API and backend session are connected. Firebase Authentication currently secures frontend sign-in only; Firebase-to-Java authorization is a separate pending integration. Do not assume a file is stored unless the upload reports success.
+                PDF files are uploaded directly to the Java backend using your Firebase session token and preserved unmodified alongside any AI-generated review notes.
               </p>
             </div>
           </aside>

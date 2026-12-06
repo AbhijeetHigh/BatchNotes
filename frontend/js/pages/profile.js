@@ -90,7 +90,7 @@
       await UI.renderAppShell({ activeKey: 'profile', title: 'My Profile' });
       loadFields(user);
       alertBox.className = 'alert alert-success';
-      alertBox.textContent = 'Profile saved in this browser. It is not synced to other devices yet.';
+      alertBox.textContent = 'Profile saved to your account.';
       UI.showToast('Profile saved.', 'success');
     });
 
@@ -111,10 +111,5 @@
       URL.revokeObjectURL(url);
       UI.showToast('Exported BatchNotes JSON backup.', 'success');
     });
-
-    var clearBtn = document.getElementById('prof-clear-notes-btn');
-    if (clearBtn) {
-      clearBtn.classList.add('hidden');
-    }
   });
 })(window);

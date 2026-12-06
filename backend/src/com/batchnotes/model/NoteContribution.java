@@ -30,6 +30,10 @@ public class NoteContribution {
     public String updatedAt;
 
     public Map<String, Object> toMap() {
+        return toMap(true);
+    }
+
+    public Map<String, Object> toMap(boolean includeExtractedText) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", id);
         m.put("subjectId", subjectId);
@@ -40,7 +44,9 @@ public class NoteContribution {
         m.put("topic", topic);
         m.put("description", description == null ? "" : description);
         m.put("sourceText", sourceText == null ? "" : sourceText);
-        m.put("extractedPdfText", extractedPdfText == null ? "" : extractedPdfText);
+        if (includeExtractedText) {
+            m.put("extractedPdfText", extractedPdfText == null ? "" : extractedPdfText);
+        }
         m.put("fileName", fileName);
         m.put("fileSizeBytes", fileSizeBytes);
         m.put("fileType", fileType);

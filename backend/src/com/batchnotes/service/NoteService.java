@@ -12,6 +12,7 @@ import com.batchnotes.util.PdfTextExtractor;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -24,6 +25,7 @@ import java.util.Map;
  */
 public final class NoteService {
 
+    private static final SecureRandom RNG = new SecureRandom();
     private final FileDataStore store;
     private final List<Subject> subjects;
 
@@ -116,6 +118,9 @@ public final class NoteService {
             MultipartUtil.FilePart pdfPart
     ) {
         if (user == null) return AuthService.ServiceResult.fail(401, "Authentication required.");
+        if (user.studentId == null || user.studentId.isBlank() || !AppConfig.SECTIONS.contains(user.section)) {
+            return AuthService.ServiceResult.fail(400, "Complete your student profile before uploading notes.");
+        }
 
         Subject subject = getSubjectById(subjectId);
         if (subject == null) return AuthService.ServiceResult.fail(400, "Please choose a valid subject.");
@@ -139,15 +144,20 @@ public final class NoteService {
         if (pdfPart.data.length > AppConfig.MAX_UPLOAD_BYTES) {
             return AuthService.ServiceResult.fail(413, "PDF exceeds maximum allowed size (25 MB).");
         }
-        String lowerName = pdfPart.filename.toLowerCase(Locale.ROOT);
+        String rawFileName = pdfPart.filename == null ? "" : pdfPart.filename;
+        int slash = Math.max(rawFileName.lastIndexOf('/'), rawFileName.lastIndexOf('\\'));
+        String cleanFileName = (slash >= 0 ? rawFileName.substring(slash + 1) : rawFileName)
+                .replaceAll("[\\r\\n\\t\\x00-\\x1f\"]", "_")
+                .trim();
+        String lowerName = cleanFileName.toLowerCase(Locale.ROOT);
         if (!lowerName.endsWith(".pdf")) {
             return AuthService.ServiceResult.fail(400, "Only .pdf files are accepted.");
         }
 
-        String noteId = "note_" + System.currentTimeMillis() + "_" + Integer.toHexString((int) (Math.random() * 0xffff));
+        String noteId = "note_" + System.currentTimeMillis() + "_" + String.format("%04x", RNG.nextInt(0x10000));
         String storageRelPath;
         try {
-            storageRelPath = store.storePdf(subject.id, mod.number, cleanSection, noteId, pdfPart.filename, pdfPart.data);
+            storageRelPath = store.storePdf(subject.id, mod.number, cleanSection, noteId, cleanFileName, pdfPart.data);
         } catch (IOException e) {
             return AuthService.ServiceResult.fail(500, "Failed to store uploaded PDF on server.");
         }
@@ -166,7 +176,7 @@ public final class NoteService {
         note.description = description == null ? "" : description.trim();
         note.sourceText = sourceText == null ? "" : sourceText.trim();
         note.extractedPdfText = extractedText;
-        note.fileName = pdfPart.filename;
+        note.fileName = cleanFileName;
         note.fileSizeBytes = pdfPart.data.length;
         note.fileType = pdfPart.contentType != null && !pdfPart.contentType.isBlank()
                 ? pdfPart.contentType

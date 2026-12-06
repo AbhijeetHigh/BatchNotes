@@ -66,26 +66,29 @@
   }
 
   async function downloadPdf(noteId, fileName) {
-    var token = BatchNotes.Api.getToken();
-    var resp = await global.fetch(
-      BatchNotes.Config.API_BASE_URL + '/notes/' + encodeURIComponent(noteId) + '/download',
-      {
-        headers: token ? { Authorization: 'Bearer ' + token } : {}
+    var url = BatchNotes.Config.API_BASE_URL + '/notes/' + encodeURIComponent(noteId) + '/download';
+    try {
+      var auth = await BatchNotes.Api.authHeader(false);
+      var resp = await global.fetch(url, {
+        headers: auth ? { Authorization: auth } : {}
+      });
+      if (!resp.ok) {
+        var errBody = await resp.json().catch(function () { return {}; });
+        return { ok: false, error: errBody.error || 'Failed to download PDF from server (' + resp.status + ').' };
       }
-    );
-    if (!resp.ok) {
-      return { ok: false, error: 'Failed to download PDF from server.' };
+      var blob = await resp.blob();
+      var blobUrl = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fileName || 'batchnotes.pdf';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: 'Cannot reach the BatchNotes server to download this PDF.' };
     }
-    var blob = await resp.blob();
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = fileName || 'batchnotes.pdf';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    return { ok: true };
   }
 
   async function deleteContribution(noteId) {
@@ -112,13 +115,10 @@
         };
   }
 
-  async function analyzeNote(noteId, outcome) {
+  async function analyzeNote(noteId) {
     return BatchNotes.Api.request('/ai/analyze', {
       method: 'POST',
-      body: JSON.stringify({
-        noteId: noteId,
-        outcome: outcome || ''
-      })
+      body: JSON.stringify({ noteId: noteId })
     });
   }
 
@@ -130,10 +130,6 @@
         moduleNumber: Number(moduleNumber)
       })
     });
-  }
-
-  async function getAiStatus() {
-    return BatchNotes.Api.request('/ai/status');
   }
 
   async function exportBackupJson(currentUser) {
@@ -161,7 +157,6 @@
     getStats: getStats,
     analyzeNote: analyzeNote,
     synthesizeModule: synthesizeModule,
-    getAiStatus: getAiStatus,
     exportBackupJson: exportBackupJson
   };
 })(window);

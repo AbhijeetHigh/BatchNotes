@@ -158,11 +158,18 @@
       var autoBtn = document.getElementById('ai-run-auto-btn');
       if (autoBtn) {
         autoBtn.addEventListener('click', async function () {
+          var originalLabel = autoBtn.textContent;
           autoBtn.disabled = true;
           autoBtn.textContent = 'Analyzing...';
-          var res = await Data.analyzeNote(note.id, '');
+          var res = await Data.analyzeNote(note.id);
+          autoBtn.disabled = false;
+          autoBtn.textContent = originalLabel;
           if (res.ok) {
-            UI.showToast('Backend AI analysis completed.', 'success');
+            if (res.warning) {
+              UI.showToast(res.warning, 'warning');
+            } else {
+              UI.showToast('Backend AI analysis completed.', 'success');
+            }
             await renderSelectedNote();
             await renderSynthesisMap();
           } else {
@@ -173,8 +180,9 @@
 
       var dlBtn = document.getElementById('ai-dl-pdf');
       if (dlBtn) {
-        dlBtn.addEventListener('click', function () {
-          Data.downloadPdf(note.id, note.fileName);
+        dlBtn.addEventListener('click', async function () {
+          var res = await Data.downloadPdf(note.id, note.fileName);
+          if (!res.ok) UI.showToast(res.error, 'danger');
         });
       }
 
@@ -243,6 +251,7 @@
           btn.disabled = false;
           var outBox = document.getElementById('ai-synth-output');
           if (res.ok) {
+            if (res.warning) UI.showToast(res.warning, 'warning');
             outBox.classList.remove('hidden');
             outBox.innerHTML =
               '<div class="card" style="background:var(--bg-page);">' +
@@ -270,20 +279,6 @@
     }
 
     noteSelect.addEventListener('change', renderSelectedNote);
-
-    document.querySelectorAll('[data-sim-outcome]').forEach(function (btn) {
-      btn.addEventListener('click', async function () {
-        var outcome = btn.getAttribute('data-sim-outcome');
-        var res = await Data.analyzeNote(noteSelect.value, outcome);
-        if (res.ok) {
-          UI.showToast('Updated AI outcome to "' + outcome + '".', 'success');
-          await renderSelectedNote();
-          await renderSynthesisMap();
-        } else {
-          UI.showToast(res.error || 'Failed to analyze note.', 'danger');
-        }
-      });
-    });
 
     await renderInspector();
     await renderSynthesisMap();
