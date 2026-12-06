@@ -1,0 +1,47 @@
+import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
+import { getAuth, type Auth } from "firebase/auth";
+
+const firebaseConfig = {
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "",
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "",
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "",
+  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "",
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || "",
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || "",
+};
+
+let app: FirebaseApp | null = null;
+let auth: Auth | null = null;
+let firebaseInitError = "";
+
+if (typeof window !== "undefined") {
+  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+    firebaseInitError = "Firebase environment variables are missing. Configure frontend/.env.local.";
+  } else {
+    app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+    auth = getAuth(app);
+  }
+}
+
+export { auth, firebaseInitError };
+
+export function firebaseErrorMessage(error: unknown): string {
+  const code = typeof error === "object" && error && "code" in error ? String((error as { code: string }).code) : "";
+  const msg = error instanceof Error ? error.message : "";
+  const map: Record<string, string> = {
+    "auth/email-already-in-use": "An account with this email already exists. Please sign in instead.",
+    "auth/invalid-email": "Please enter a valid email address.",
+    "auth/weak-password": "Password must be at least 6 characters.",
+    "auth/user-not-found": "No account was found with this email.",
+    "auth/wrong-password": "Incorrect password. Please try again.",
+    "auth/invalid-credential": "Incorrect email or password.",
+    "auth/popup-closed-by-user": "Google sign-in window was closed before completion.",
+    "auth/popup-blocked": "Browser blocked the Google sign-in popup. Allow popups and try again.",
+    "auth/operation-not-allowed": "This sign-in method is not enabled in Firebase Authentication.",
+    "auth/unauthorized-domain": "This domain is not authorized in Firebase Authentication settings.",
+    "auth/network-request-failed": "Network error. Check your internet connection and try again.",
+    "auth/too-many-requests": "Too many attempts. Please wait a moment and try again.",
+    "auth/account-exists-with-different-credential": "An account already exists with this email under another sign-in method.",
+  };
+  return map[code] || msg || "Authentication failed. Please try again.";
+}

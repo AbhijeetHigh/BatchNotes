@@ -1,0 +1,389 @@
+"use client";
+
+import { motion, useScroll, useSpring } from "motion/react";
+import { Check, Loader2, Moon, Sun } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { AuthCard } from "@/components/AuthCard";
+import { useAuth } from "@/components/AuthContext";
+import { AuthModal } from "@/components/AuthModal";
+import { HeroScene } from "@/components/HeroScene";
+import {
+  LandingSyllabusExplorer,
+  LandingVerificationShowcase,
+  LandingWorkflowRows,
+} from "@/components/LandingSections";
+import { ScrollVerificationChapter } from "@/components/ScrollVerificationChapter";
+import { firebaseInitError } from "@/lib/firebase";
+import { SECTIONS } from "@/lib/subjects";
+import { cn } from "@/lib/utils";
+
+const HERO_FACTS = [
+  { figure: "14", label: "MAKAUT 2026 courses across 4 categories" },
+  { figure: "CSE 1 to 5", label: "Cross-section module notes alignment" },
+  { figure: "25 MB", label: "Validated PDF uploads parsed with PyMuPDF" },
+  { figure: "100%", label: "Original contributed PDFs preserved" },
+];
+
+const ACCESS_GUARANTEES = [
+  "Unique uppercase Student ID verified server-side across CSE 1 to 5",
+  "Original contributed PDFs remain downloadable unmodified",
+  "Google sign-in or academic email registration with instant profile sync",
+];
+
+export default function LandingPage() {
+  const router = useRouter();
+  const { firebaseUser, user, loading, needsProfileCompletion, backendError, refreshProfile } =
+    useAuth();
+  const [dark, setDark] = useState(false);
+  const [activeSectionIndex, setActiveSectionIndex] = useState<number | null>(0);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  const heroSectionRef = useRef<HTMLElement>(null);
+  const { scrollYProgress: pageProgress } = useScroll();
+  const smoothPageProgress = useSpring(pageProgress, {
+    stiffness: 260,
+    damping: 32,
+    restDelta: 0.001,
+  });
+
+  const { scrollYProgress: heroScrollProgress } = useScroll({
+    target: heroSectionRef,
+    offset: ["start start", "end start"],
+  });
+
+  useEffect(() => {
+    const saved = localStorage.getItem("batchnotes_theme");
+    const isDark = saved === "dark";
+    setDark(isDark);
+    document.documentElement.classList.toggle("dark", isDark);
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    if (firebaseUser && user) {
+      router.replace(needsProfileCompletion ? "/complete-profile" : "/dashboard");
+    }
+  }, [firebaseUser, user, loading, needsProfileCompletion, router]);
+
+  const toggleTheme = () => {
+    const next = !dark;
+    setDark(next);
+    document.documentElement.classList.toggle("dark", next);
+    localStorage.setItem("batchnotes_theme", next ? "dark" : "light");
+  };
+
+  if (loading || (firebaseUser && user)) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-bg text-fg">
+        <div className="flex items-center gap-3 text-sm text-fg-muted">
+          <Loader2
+            className="size-4 animate-spin text-primary motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          <span>Opening BatchNotes workspace…</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-bg text-fg">
+      {/* Top Scroll-Synchronized Progress Hairline */}
+      <motion.div
+        aria-hidden="true"
+        style={{ scaleX: smoothPageProgress, transformOrigin: "left" }}
+        className="fixed left-0 right-0 top-16 z-40 h-0.5 bg-accent"
+      />
+
+      {/* Translucent Sticky Navigation */}
+      <header className="sticky top-0 z-40 h-16 border-b border-border bg-bg/90 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <a href="#" className="flex items-center gap-2.5 whitespace-nowrap">
+            <svg
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              fill="none"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <rect
+                x="2"
+                y="4"
+                width="18"
+                height="22"
+                rx="3"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                className="text-primary"
+              />
+              <rect
+                x="7"
+                y="2"
+                width="18"
+                height="22"
+                rx="3"
+                fill="var(--surface)"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                className="text-primary"
+              />
+              <path
+                d="M11 8H21M11 13H21M11 18H17"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                className="text-accent"
+              />
+            </svg>
+            <span className="font-serif text-xl font-bold tracking-tight text-fg">BatchNotes</span>
+          </a>
+
+          <nav aria-label="Landing navigation" className="hidden items-center gap-7 md:flex">
+            <a
+              href="#pipeline"
+              className="whitespace-nowrap text-sm font-medium text-fg-muted transition-colors hover:text-fg"
+            >
+              Pipeline
+            </a>
+            <a
+              href="#syllabus"
+              className="whitespace-nowrap text-sm font-medium text-fg-muted transition-colors hover:text-fg"
+            >
+              Syllabus
+            </a>
+            <a
+              href="#verification"
+              className="whitespace-nowrap text-sm font-medium text-fg-muted transition-colors hover:text-fg"
+            >
+              AI Desk
+            </a>
+            <a
+              href="#workflow"
+              className="whitespace-nowrap text-sm font-medium text-fg-muted transition-colors hover:text-fg"
+            >
+              Workflow
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface text-fg-muted transition-colors hover:bg-sunken hover:text-fg"
+            >
+              {dark ? (
+                <Sun className="size-4" aria-hidden="true" />
+              ) : (
+                <Moon className="size-4" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="inline-flex h-10 items-center rounded-xl bg-primary px-4 text-sm font-bold whitespace-nowrap text-on-primary transition-opacity hover:opacity-90"
+            >
+              Sign In
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        {/* Flagship 3D Architectural Hero */}
+        <section
+          ref={heroSectionRef}
+          className="mx-auto max-w-7xl px-4 pb-12 pt-8 sm:px-6 sm:pt-12 lg:px-8 lg:pb-16 lg:pt-14"
+        >
+          {firebaseInitError && (
+            <div className="mb-6 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-xs text-warning">
+              {firebaseInitError}
+            </div>
+          )}
+
+          {firebaseUser && backendError && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-xs text-danger">
+              <span>Authenticated session could not reach FastAPI: {backendError}</span>
+              <button
+                type="button"
+                onClick={() => refreshProfile()}
+                className="rounded-md bg-danger px-2.5 py-1 font-bold text-on-primary"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] lg:gap-10">
+            <div className="min-w-0">
+              <h1 className="font-serif text-4xl font-bold leading-[1.04] tracking-tight text-fg sm:text-5xl lg:text-[4.15rem]">
+                Shared CSE notes, verified together.
+              </h1>
+              <p className="mt-5 max-w-[44ch] text-base leading-relaxed text-fg-muted sm:text-xl">
+                Share CSE 1 to 5 PDFs across all 14 MAKAUT courses.
+              </p>
+
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="inline-flex h-12 items-center rounded-xl bg-primary px-6 text-sm font-bold whitespace-nowrap text-on-primary shadow-xs transition-opacity hover:opacity-90"
+                >
+                  Sign In or Register
+                </button>
+                <a
+                  href="#syllabus"
+                  className="inline-flex h-12 items-center rounded-xl border border-border-strong bg-surface px-5 text-sm font-bold whitespace-nowrap text-fg transition-colors hover:bg-sunken"
+                >
+                  Browse 14 Courses
+                </a>
+              </div>
+
+              <div className="mt-8 border-t border-border pt-5">
+                <p className="mb-2.5 text-xs font-semibold text-fg-muted">
+                  Focus CSE node in 3D view
+                </p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="CSE Section Highlight">
+                  {SECTIONS.map((sec, idx) => {
+                    const active = activeSectionIndex === idx;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() =>
+                          setActiveSectionIndex((prev) => (prev === idx ? null : idx))
+                        }
+                        aria-pressed={active}
+                        className={cn(
+                          "h-9 rounded-lg border px-3 font-mono text-xs font-semibold transition-colors",
+                          active
+                            ? "border-accent bg-accent text-on-accent"
+                            : "border-border bg-surface text-fg-muted hover:text-fg",
+                        )}
+                      >
+                        {sec}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <HeroScene
+                activeSectionIndex={activeSectionIndex}
+                scrollProgress={heroScrollProgress}
+                className="h-[340px] w-full sm:h-[440px] lg:h-[520px]"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Grounded Figures Strip */}
+        <section className="border-y border-border bg-surface">
+          <div className="mx-auto grid max-w-7xl grid-cols-1 divide-y divide-border px-4 sm:grid-cols-2 sm:divide-y-0 sm:px-6 lg:grid-cols-4 lg:divide-x lg:px-8">
+            {HERO_FACTS.map((item, idx) => (
+              <motion.div
+                key={item.figure}
+                initial={{ opacity: 0.2, y: 12 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.35 }}
+                transition={{ duration: 0.35, delay: idx * 0.06 }}
+                className="px-2 py-8 sm:px-6 lg:first:pl-0 lg:last:pr-0"
+              >
+                <p className="font-serif text-3xl font-bold tabular-nums text-fg sm:text-4xl">
+                  {item.figure}
+                </p>
+                <p className="mt-2 text-sm text-fg-muted">{item.label}</p>
+              </motion.div>
+            ))}
+          </div>
+        </section>
+
+        {/* Scroll-Synchronized 3D Chapter */}
+        <ScrollVerificationChapter onOpenAuth={() => setAuthModalOpen(true)} />
+
+        {/* Interactive 3D-Tilt Course Curriculum Matrix */}
+        <LandingSyllabusExplorer onOpenAuth={() => setAuthModalOpen(true)} />
+
+        {/* Non-Destructive Side-by-Side AI Inspection */}
+        <LandingVerificationShowcase />
+
+        {/* Staggered Student Workflow */}
+        <LandingWorkflowRows onOpenAuth={() => setAuthModalOpen(true)} />
+
+        {/* Direct Account Access & Onboarding Band */}
+        <motion.section
+          id="auth-access"
+          initial={{ opacity: 0.2, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.45, ease: "easeOut" }}
+          className="border-t border-border bg-sunken/50 py-24 lg:py-28"
+        >
+          <div className="mx-auto grid max-w-7xl grid-cols-1 items-start gap-12 px-4 sm:px-6 lg:grid-cols-12 lg:px-8">
+            <div className="lg:col-span-5">
+              <h2 className="font-serif text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[2.85rem]">
+                Ready for First-Year CSE?
+              </h2>
+              <p className="mt-4 max-w-[46ch] text-base leading-relaxed text-fg-muted">
+                Sign in with Google or register your uppercase Student ID to access verified module
+                PDFs and the AI Study Desk.
+              </p>
+
+              <ul className="mt-8 space-y-3.5 border-t border-border pt-6">
+                {ACCESS_GUARANTEES.map((line) => (
+                  <li key={line} className="flex items-start gap-3 text-sm text-fg-muted">
+                    <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+                      <Check className="size-3.5" aria-hidden="true" />
+                    </span>
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="lg:col-span-7">
+              <AuthCard id="auth-panel" />
+            </div>
+          </div>
+        </motion.section>
+      </main>
+
+      <footer className="border-t border-border bg-bg py-12">
+        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+          <div>
+            <p className="font-serif text-lg font-bold text-fg">BatchNotes</p>
+            <p className="mt-1 text-xs text-fg-subtle">
+              MAKAUT First-Year 2026-27 Academic Archive for CSE Sections 1 to 5.
+            </p>
+          </div>
+          <nav
+            aria-label="Footer navigation"
+            className="flex flex-wrap gap-6 text-xs font-semibold text-fg-muted"
+          >
+            <a href="#pipeline" className="hover:text-fg">
+              3D Pipeline
+            </a>
+            <a href="#syllabus" className="hover:text-fg">
+              14 Courses
+            </a>
+            <a href="#verification" className="hover:text-fg">
+              AI Study Desk
+            </a>
+            <a href="#workflow" className="hover:text-fg">
+              Student Workflow
+            </a>
+            <a href="#auth-panel" className="hover:text-fg">
+              Account Access
+            </a>
+          </nav>
+        </div>
+      </footer>
+
+      <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+    </div>
+  );
+}

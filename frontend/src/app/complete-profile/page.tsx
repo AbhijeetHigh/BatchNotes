@@ -1,0 +1,143 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import { useAuth } from "@/components/AuthContext";
+import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
+import { saveProfile } from "@/lib/api";
+import { SECTIONS } from "@/lib/subjects";
+
+export default function CompleteProfilePage() {
+  const { firebaseUser, user, loading, needsProfileCompletion, refreshProfile, signOut } = useAuth();
+  const router = useRouter();
+  const [studentId, setStudentId] = useState("");
+  const [section, setSection] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<FormErrorItem[]>([]);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!firebaseUser) {
+      router.replace("/");
+    } else if (user && !needsProfileCompletion) {
+      router.replace("/dashboard");
+    }
+  }, [loading, firebaseUser, user, needsProfileCompletion, router]);
+
+  if (loading || !user || !needsProfileCompletion) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-bg text-sm text-fg-muted">
+        Checking onboarding status...
+      </div>
+    );
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const errs: FormErrorItem[] = [];
+    if (studentId.trim().length < 3) {
+      errs.push({ fieldId: "cp-student-id", message: "Enter a valid Student ID (at least 3 characters)." });
+    }
+    if (!section) {
+      errs.push({ fieldId: "cp-section", message: "Select a valid section (CSE 1 to CSE 5)." });
+    }
+    setErrors(errs);
+    if (errs.length > 0) return;
+
+    setBusy(true);
+    const res = await saveProfile({
+      fullName: user.fullName,
+      studentId: studentId.trim(),
+      section,
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setErrors([{ message: res.error }]);
+      return;
+    }
+    await refreshProfile();
+    router.replace("/dashboard");
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-bg px-4 py-10">
+      <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-7 shadow-sm">
+        <div className="mb-6 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-8 place-items-center rounded-md bg-primary font-mono text-xs font-bold text-on-primary">
+              BN
+            </span>
+            <div>
+              <p className="font-serif text-base font-bold leading-none text-fg">BatchNotes</p>
+              <p className="mt-0.5 text-xs text-fg-subtle">Student Onboarding</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => signOut()}
+            className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-sunken hover:text-fg"
+          >
+            Switch Account
+          </button>
+        </div>
+
+        <h1 className="font-serif text-2xl font-bold text-fg">Complete your student profile</h1>
+        <p className="mt-1.5 text-sm text-fg-muted">
+          Before entering the dashboard, verify your unique <strong>Student ID</strong> and <strong>Section</strong>.
+        </p>
+
+        <div className="my-4 rounded-lg border border-info/30 bg-info-soft px-3.5 py-2.5 text-xs text-info">
+          <strong>Signed in as:</strong> {user.fullName} ({user.email})
+        </div>
+
+        <div className="mb-4">
+          <FormErrorSummary errors={errors} />
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <div>
+            <label htmlFor="cp-student-id" className="mb-1 block text-xs font-bold text-fg">
+              Student ID
+            </label>
+            <input
+              id="cp-student-id"
+              type="text"
+              placeholder="e.g. 24CSE042"
+              value={studentId}
+              onChange={(e) => setStudentId(e.target.value)}
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-fg uppercase focus:border-primary focus:outline-none"
+            />
+            <p className="mt-1 text-xs text-fg-subtle">Uniqueness is enforced across all students on the server.</p>
+          </div>
+
+          <div>
+            <label htmlFor="cp-section" className="mb-1 block text-xs font-bold text-fg">
+              Section
+            </label>
+            <select
+              id="cp-section"
+              value={section}
+              onChange={(e) => setSection(e.target.value)}
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+            >
+              <option value="">Select section...</option>
+              {SECTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {busy ? "Saving..." : "Save Details & Enter Dashboard"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

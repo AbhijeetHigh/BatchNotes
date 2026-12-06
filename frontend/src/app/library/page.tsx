@@ -1,0 +1,357 @@
+"use client";
+
+import { AnimatePresence, motion } from "motion/react";
+import { Download, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthContext";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { StatusBadge } from "@/components/StatusBadge";
+import { SubjectSelect } from "@/components/SubjectSelect";
+import { useToast } from "@/components/ToastProvider";
+import { PageEnter } from "@/components/WorkspaceMotion";
+import { deleteNote, downloadPdf, fetchNotes, fetchSubjects } from "@/lib/api";
+import { AI_STATUSES, SECTIONS, type NoteContribution, type Subject } from "@/lib/subjects";
+import { formatDate, formatFileSize } from "@/lib/utils";
+
+function LibraryContent() {
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  const searchParams = useSearchParams();
+
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [subjectId, setSubjectId] = useState(searchParams.get("subject") || "");
+  const [section, setSection] = useState(searchParams.get("section") || "");
+  const [aiStatus, setAiStatus] = useState("");
+  const [moduleNum, setModuleNum] = useState(searchParams.get("module") || "");
+
+  const [notes, setNotes] = useState<NoteContribution[]>([]);
+  const [loadingList, setLoadingList] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<NoteContribution | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const seqRef = useRef(0);
+
+  useEffect(() => {
+    fetchSubjects().then(setSubjects);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const loadNotes = useCallback(async () => {
+    if (!user) return;
+    const seq = ++seqRef.current;
+    setLoadingList(true);
+    const res = await fetchNotes({
+      query: debouncedQuery,
+      subjectId,
+      section,
+      aiStatus,
+      moduleNumber: moduleNum,
+    });
+    if (seq !== seqRef.current) return;
+    setLoadingList(false);
+    if (res.ok) {
+      setNotes(res.notes);
+    } else {
+      showToast(res.error, "danger");
+    }
+  }, [user, debouncedQuery, subjectId, section, aiStatus, moduleNum, showToast]);
+
+  useEffect(() => {
+    loadNotes();
+  }, [loadNotes]);
+
+  const selectedSubject = subjects.find((s) => s.id === subjectId);
+  const hasFilters = !!(debouncedQuery || subjectId || section || aiStatus || moduleNum);
+
+  const handleReset = () => {
+    setQuery("");
+    setDebouncedQuery("");
+    setSubjectId("");
+    setSection("");
+    setAiStatus("");
+    setModuleNum("");
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    const res = await deleteNote(deleteTarget.id);
+    setDeleting(false);
+    if (res.ok) {
+      showToast("Contribution removed from server.", "success");
+      setDeleteTarget(null);
+      loadNotes();
+    } else {
+      showToast(res.error, "danger");
+    }
+  };
+
+  return (
+    <AppShell title="Notes Library">
+      <PageEnter className="space-y-6">
+        <div className="border-b border-border pb-5">
+          <h1 className="font-serif text-3xl font-bold text-fg">Notes Library</h1>
+          <p className="mt-1 text-sm text-fg-muted">
+            Search and filter student-contributed PDFs across CSE 1–5 by course, module, and AI verification status.
+          </p>
+        </div>
+
+        <section className="rounded-xl border border-border bg-surface p-4 shadow-xs">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label htmlFor="lib-search" className="mb-1 block text-xs font-bold text-fg">
+                Search
+              </label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-fg-subtle" aria-hidden="true" />
+                <input
+                  id="lib-search"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Topic, keyword, author, file..."
+                  className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-3 text-sm text-fg focus:border-primary focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="lib-subject" className="mb-1 block text-xs font-bold text-fg">
+                Subject
+              </label>
+              <SubjectSelect
+                id="lib-subject"
+                subjects={subjects}
+                value={subjectId}
+                onChange={(val) => {
+                  setSubjectId(val);
+                  setModuleNum("");
+                }}
+                includeAll
+              />
+            </div>
+
+            <div>
+              <label htmlFor="lib-section" className="mb-1 block text-xs font-bold text-fg">
+                Section
+              </label>
+              <select
+                id="lib-section"
+                value={section}
+                onChange={(e) => setSection(e.target.value)}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+              >
+                <option value="">All Sections (CSE 1–5)</option>
+                {SECTIONS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="lib-status" className="mb-1 block text-xs font-bold text-fg">
+                AI Status
+              </label>
+              <select
+                id="lib-status"
+                value={aiStatus}
+                onChange={(e) => setAiStatus(e.target.value)}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+              >
+                <option value="">All Statuses</option>
+                {Object.values(AI_STATUSES).map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label htmlFor="lib-module" className="text-xs font-bold text-fg">
+                Module / Exp:
+              </label>
+              <select
+                id="lib-module"
+                value={moduleNum}
+                onChange={(e) => setModuleNum(e.target.value)}
+                className="rounded-lg border border-border bg-surface px-3 py-1.5 text-sm text-fg focus:border-primary focus:outline-none"
+              >
+                <option value="">All Modules / Exp.</option>
+                {selectedSubject
+                  ? selectedSubject.modules.map((m) => (
+                      <option key={m.number} value={String(m.number)}>
+                        Module {m.number}: {m.title}
+                      </option>
+                    ))
+                  : Array.from({ length: 12 }, (_, idx) => idx + 1).map((n) => (
+                      <option key={n} value={String(n)}>
+                        Module / Exp {n}
+                      </option>
+                    ))}
+              </select>
+              <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
+                {loadingList ? "Loading..." : `${notes.length} result${notes.length === 1 ? "" : "s"}`}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-sunken hover:text-fg"
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              Reset Filters
+            </button>
+          </div>
+        </section>
+
+        {loadingList ? (
+          <div className="space-y-3" aria-label="Loading notes">
+            {[1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="h-32 animate-pulse rounded-xl border border-border bg-surface p-5"
+              />
+            ))}
+          </div>
+        ) : notes.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border-strong bg-surface p-10 text-center">
+            <h2 className="font-serif text-xl font-bold text-fg">
+              {hasFilters ? "No matching notes found" : "The Notes Library is empty"}
+            </h2>
+            <p className="mx-auto mt-1.5 max-w-md text-sm text-fg-muted">
+              {hasFilters
+                ? "Try clearing or adjusting your search filters."
+                : "Any student from CSE 1–5 can upload PDF lecture notes to populate the library."}
+            </p>
+            <Link
+              href="/contribute"
+              className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary"
+            >
+              Contribute Notes
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            <AnimatePresence initial={false}>
+              {notes.map((n) => {
+                const isOwner = n.contributorId === user?.id;
+                return (
+                  <motion.article
+                    key={n.id}
+                    layout
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.18 }}
+                    className="rounded-xl border border-border bg-surface p-5 shadow-xs"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                          <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+                            {n.subjectCode}
+                          </span>
+                          <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
+                            Module {n.moduleNumber}
+                          </span>
+                          <span className="rounded-full bg-sunken px-2.5 py-0.5 font-mono text-xs font-medium text-fg-muted">
+                            {n.contributorSection}
+                          </span>
+                        </div>
+                        <h2 className="font-serif text-xl font-bold text-fg">{n.topic}</h2>
+                        <p className="mt-0.5 text-xs text-fg-muted">
+                          {n.subjectName}: {n.moduleTitle}
+                        </p>
+                      </div>
+                      <StatusBadge status={n.aiStatus} />
+                    </div>
+
+                    {n.description && <p className="mt-3 text-sm text-fg-muted">{n.description}</p>}
+
+                    {n.aiReview?.summary && (
+                      <div className="mt-3 rounded-lg border border-info/25 bg-info-soft px-3.5 py-2.5 text-xs text-info">
+                        <strong>AI Analysis:</strong> {n.aiReview.summary}
+                      </div>
+                    )}
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-fg-subtle">
+                      <div>
+                        PDF: <strong className="text-fg">{n.fileName}</strong> ({formatFileSize(n.fileSizeBytes)}), By{" "}
+                        {n.contributorName} (<span className="font-mono">{n.contributorStudentId}</span>),{" "}
+                        {formatDate(n.createdAt)}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {n.hasFileOnDisk && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await downloadPdf(n.id, n.fileName);
+                              if (!res.ok) showToast(res.error || "Download failed.", "danger");
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg hover:bg-sunken"
+                          >
+                            <Download className="size-3.5" aria-hidden="true" />
+                            Download PDF
+                          </button>
+                        )}
+                        <Link
+                          href={`/ai-desk?noteId=${encodeURIComponent(n.id)}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg hover:bg-sunken"
+                        >
+                          <Sparkles className="size-3.5" aria-hidden="true" />
+                          Open in AI Desk
+                        </Link>
+                        {isOwner && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(n)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger-soft px-3 py-1.5 font-medium text-danger hover:opacity-85"
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </motion.article>
+                );
+              })}
+            </AnimatePresence>
+          </div>
+        )}
+      </PageEnter>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Remove contributed note?"
+        description={`This permanently deletes "${deleteTarget?.topic}" and its PDF from the server.`}
+        busy={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+      />
+    </AppShell>
+  );
+}
+
+export default function LibraryPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-sm text-fg-muted">Loading library...</div>}>
+      <LibraryContent />
+    </Suspense>
+  );
+}
