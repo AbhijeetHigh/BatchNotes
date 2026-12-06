@@ -29,12 +29,14 @@
       activeSubjectId = subjects[0].id;
     }
 
+    var categoryTabs = document.getElementById('subj-category-tabs');
     var selectorGrid = document.getElementById('subj-selector-grid');
     var detailCard = document.getElementById('subj-detail-card');
     var notesHeading = document.getElementById('subj-notes-heading');
     var notesList = document.getElementById('subj-notes-list');
     var contributeBtn = document.getElementById('subj-contribute-btn');
     var libraryLink = document.getElementById('subj-library-link');
+    var activeCategory = 'All';
 
     async function render() {
       var results = await Promise.all([
@@ -50,7 +52,31 @@
       libraryLink.href = 'library.html?subject=' + encodeURIComponent(activeSub.id);
       notesHeading.textContent = activeSub.name + ' — Contributed Notes';
 
-      selectorGrid.innerHTML = subjects
+      var categories = ['All'];
+      subjects.forEach(function (s) {
+        var c = s.category || 'Theory';
+        if (categories.indexOf(c) === -1) categories.push(c);
+      });
+      if (categoryTabs) {
+        categoryTabs.innerHTML = categories
+          .map(function (cat) {
+            var cls = cat === activeCategory ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+            return '<button type="button" class="' + cls + '" data-cat="' + UI.escapeHtml(cat) + '">' + UI.escapeHtml(cat) + '</button>';
+          })
+          .join('');
+        categoryTabs.querySelectorAll('[data-cat]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            activeCategory = btn.getAttribute('data-cat');
+            render();
+          });
+        });
+      }
+
+      var visibleSubjects = activeCategory === 'All'
+        ? subjects
+        : subjects.filter(function (s) { return (s.category || 'Theory') === activeCategory; });
+
+      selectorGrid.innerHTML = visibleSubjects
         .map(function (s) {
           var isSelected = s.id === activeSub.id;
           var cnt = (stats.bySubject && stats.bySubject[s.id]) || 0;
@@ -65,6 +91,7 @@
             '<span class="badge">' + cnt + '</span>' +
             '</div>' +
             '<div style="font-weight:600; font-size:15px; color:var(--text-primary);">' + UI.escapeHtml(s.shortName) + '</div>' +
+            '<div style="font-size:11.5px; color:var(--text-muted);">' + UI.escapeHtml(s.category || 'Course') + ' &middot; ' + s.modules.length + ' units</div>' +
             '</button>'
           );
         })
@@ -87,7 +114,10 @@
             '<td><strong>Module ' + m.number + '</strong></td>' +
             '<td>' + UI.escapeHtml(m.title) + '</td>' +
             '<td>' + modNotes.length + ' note' + (modNotes.length === 1 ? '' : 's') + '</td>' +
-            '<td><a href="library.html?subject=' + encodeURIComponent(activeSub.id) + '&module=' + m.number + '">Filter Library</a></td>' +
+            '<td style="display:flex; gap:10px; flex-wrap:wrap;">' +
+            '<a href="library.html?subject=' + encodeURIComponent(activeSub.id) + '&module=' + m.number + '">Library</a>' +
+            '<a href="contribute.html?subject=' + encodeURIComponent(activeSub.id) + '&module=' + m.number + '">Upload</a>' +
+            '</td>' +
             '</tr>'
           );
         })
@@ -96,7 +126,11 @@
       detailCard.innerHTML =
         '<div class="card-header">' +
         '<div>' +
-        '<span class="subject-code" style="margin-bottom:6px;">' + UI.escapeHtml(activeSub.code) + '</span>' +
+        '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px;">' +
+        '<span class="subject-code">' + UI.escapeHtml(activeSub.code) + '</span>' +
+        (activeSub.category ? '<span class="badge">' + UI.escapeHtml(activeSub.category) + '</span>' : '') +
+        (activeSub.semesterNote ? '<span class="badge">' + UI.escapeHtml(activeSub.semesterNote) + '</span>' : '') +
+        '</div>' +
         '<h2 class="card-title" style="font-size:19px;">' + UI.escapeHtml(activeSub.name) + '</h2>' +
         '<p class="card-subtitle">' + UI.escapeHtml(activeSub.description) + '</p>' +
         '</div>' +

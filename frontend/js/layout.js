@@ -102,15 +102,29 @@
       ? '<option value="">All Subjects</option>'
       : '<option value="">Select subject...</option>';
     var subjects = await BatchNotes.Data.getSubjects();
+    var grouped = {};
+    var order = [];
     subjects.forEach(function (sub) {
-      html +=
-        '<option value="' +
-        escapeHtml(sub.id) +
-        '">' +
-        escapeHtml(sub.name) +
-        ' (' +
-        escapeHtml(sub.code) +
-        ')</option>';
+      var cat = sub.category || 'Courses';
+      if (!grouped[cat]) {
+        grouped[cat] = [];
+        order.push(cat);
+      }
+      grouped[cat].push(sub);
+    });
+    order.forEach(function (cat) {
+      html += '<optgroup label="' + escapeHtml(cat) + '">';
+      grouped[cat].forEach(function (sub) {
+        html +=
+          '<option value="' +
+          escapeHtml(sub.id) +
+          '">' +
+          escapeHtml(sub.name) +
+          ' (' +
+          escapeHtml(sub.code) +
+          ')</option>';
+      });
+      html += '</optgroup>';
     });
     selectEl.innerHTML = html;
   }
@@ -203,7 +217,7 @@
         '<span class="badge badge-accent">' +
         escapeHtml(user.section) +
         '</span>' +
-        '<span class="badge badge-success">Java Backend</span>' +
+        '<span class="badge badge-success">Firebase + Java API</span>' +
         '<a href="contribute.html" class="btn btn-primary btn-sm">+ Contribute Notes</a>' +
         '</div>';
 

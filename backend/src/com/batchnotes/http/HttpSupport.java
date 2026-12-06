@@ -27,6 +27,7 @@ public final class HttpSupport {
         h.set("Access-Control-Allow-Origin", "*");
         h.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
         h.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        h.set("Access-Control-Expose-Headers", "Content-Disposition");
     }
 
     public static boolean handlePreflight(HttpExchange exchange) throws IOException {

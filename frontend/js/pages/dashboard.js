@@ -48,8 +48,11 @@
       '<div class="stat-meta">CSE 1 through CSE 5</div>' +
       '</div>';
 
+    var theorySubjects = subjects.filter(function (s) {
+      return !s.category || s.category === 'Theory';
+    });
     var subjectsHtml = '';
-    subjects.forEach(function (sub) {
+    theorySubjects.forEach(function (sub) {
       var count = (stats.bySubject && stats.bySubject[sub.id]) || 0;
       subjectsHtml +=
         '<div class="subject-card">' +

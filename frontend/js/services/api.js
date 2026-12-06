@@ -30,21 +30,26 @@
         if (response.status === 401 && attempt === 0 && BatchNotes.Auth && BatchNotes.Auth.getIdToken) {
           continue;
         }
-        var data = await response.json().catch(function () { return {}; });
+        var contentType = response.headers.get('content-type') || '';
+        var data = contentType.indexOf('application/json') !== -1
+          ? await response.json().catch(function () { return {}; })
+          : {};
         if (!response.ok || data.ok === false) {
-          return {
-            ok: false,
-            status: response.status,
-            error: data.error || ('Request failed (' + response.status + ').')
-          };
+          var message = data.error || ('Request failed (' + response.status + ').');
+          if (response.status === 404 && url.indexOf('/api/v1') !== -1 && contentType.indexOf('text/html') !== -1) {
+            message = 'Backend API endpoint was not found at ' + url + '. Connect your Render backend URL in netlify.toml or firebase-config.js.';
+          } else if (response.status === 401 && !auth) {
+            message = 'Please sign in first so your Firebase session token can be verified by the backend.';
+          }
+          return { ok: false, status: response.status, error: message };
         }
         return Object.assign({ ok: true, status: response.status }, data);
       } catch (error) {
         return {
           ok: false,
           status: 0,
-          error: 'Cannot reach the BatchNotes data API at ' + url +
-            '. Check the backend deployment and API URL.'
+          error: 'Cannot reach the BatchNotes Java backend at ' + url +
+            '. Ensure the Java server is running or configured.'
         };
       }
     }

@@ -97,7 +97,8 @@ public final class BackendSelfTest {
         byte[] longPdf = ("%PDF-1.4\nstream\nBT (" + longText + ") Tj ET\nendstream\n%%EOF").getBytes(StandardCharsets.US_ASCII);
         assertTrue(PdfTextExtractor.extractText(longPdf).length() == 12000, "PDF extraction capped at 12000 chars");
 
-        // 4. Multipart parser + contribution creation + non-owner delete guard
+        // 4. Verify MAKAUT 2026 14-course catalog + multipart parser + contribution creation
+        assertTrue(notes.getSubjects().size() == 14, "14 MAKAUT 2026 courses loaded");
         byte[] pdfBytes = ("%PDF-1.4\n1 0 obj<<>>endobj\nstream\nBT (Kirchhoff Voltage Law Notes) Tj ET\nendstream\n%%EOF")
                 .getBytes(StandardCharsets.US_ASCII);
         String boundary = "----BatchNotesBoundary";

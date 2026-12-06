@@ -8,7 +8,7 @@ Zero external dependencies on both sides: vanilla HTML/CSS/JS on the frontend an
 
 - **Firebase Auth + Verified Backend Profiles:** Email/password and Google sign-in via Firebase Authentication (`batchnotes-c3d9f`), paired with server-side RS256 Firebase ID token verification and globally unique Student ID enforcement across `CSE 1`–`CSE 5`.
 - **PDF Upload & Text Extraction:** Multipart PDF uploads (up to 25 MB) stored on disk under `backend/uploads/`, with pure-Java uncompressed and `FlateDecode` text extraction.
-- **Library Search & Stats:** Filter notes by keyword, subject (`PHY-101`, `MAT-101`, `ENG-101`, `BEE-101`), module (`1`–`5`), section, and AI status.
+- **Library Search & Stats:** Filter notes by keyword, all 14 MAKAUT First-Year (2026) Theory, Practical/Lab, Mandatory, and Sessional courses (`26-BS-M101`, `26-BS-PH101`, `26-BS-CH101`, `26-ES-EE101`, `26-AEC-101`, labs, and sessional/mandatory courses), module/experiment, section, and AI status.
 - **AI Study Desk:** Verifies note accuracy and synthesizes cross-section module study guides using **Gemini** (`GEMINI_API_KEY`) or **OpenAI** (`OPENAI_API_KEY`), with a deterministic server heuristic fallback when no AI key is configured. Original PDFs are always preserved unmodified.
 
 ## Quick Start
