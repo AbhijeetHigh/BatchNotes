@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { StatusBadge } from "@/components/StatusBadge";
+import { AnimatedHeadline } from "@/components/TypeMotion";
 import { AnimatedCategoryTabs, PageEnter } from "@/components/WorkspaceMotion";
 import { fetchNotes, fetchStats, fetchSubjects } from "@/lib/api";
 import type { NoteContribution, NoteStats, Subject } from "@/lib/subjects";
@@ -52,7 +53,12 @@ function SubjectsContent() {
       <PageEnter className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
           <div>
-            <h1 className="font-serif text-3xl font-bold text-fg">Subjects &amp; Modules</h1>
+            <AnimatedHeadline
+              as="h1"
+              scrollTriggered={false}
+              text="Subjects & Modules"
+              className="font-display text-3xl font-bold text-fg"
+            />
             <p className="mt-1 text-sm text-fg-muted">
               MAKAUT First-Year (2026-27) Theory, Practical/Lab, Mandatory, and Sessional courses.
             </p>
@@ -106,7 +112,7 @@ function SubjectsContent() {
                     {cnt}
                   </span>
                 </div>
-                <p className="mt-2.5 font-serif text-base font-bold text-fg">{s.shortName}</p>
+                <p className="mt-2.5 font-display text-base font-bold text-fg">{s.shortName}</p>
                 <p className="mt-0.5 text-[11px] text-fg-subtle">
                   {s.category}, {s.modules.length} units
                 </p>
@@ -138,7 +144,7 @@ function SubjectsContent() {
                       {activeSub.semesterNote}
                     </span>
                   </div>
-                  <h2 className="font-serif text-2xl font-bold text-fg">{activeSub.name}</h2>
+                  <h2 className="font-display text-2xl font-bold text-fg">{activeSub.name}</h2>
                   <p className="mt-1 text-sm text-fg-muted">{activeSub.description}</p>
                 </div>
                 <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-bold tabular-nums text-accent">
@@ -195,7 +201,7 @@ function SubjectsContent() {
         {activeSub && (
           <section className="rounded-xl border border-border bg-surface p-5 shadow-xs">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-serif text-xl font-bold text-fg">
+              <h2 className="font-display text-xl font-bold text-fg">
                 {activeSub.name}: Contributed Notes
               </h2>
               <Link
@@ -207,7 +213,7 @@ function SubjectsContent() {
             </div>
             {subjectNotes.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border-strong bg-bg p-8 text-center">
-                <p className="font-serif text-base font-bold text-fg">No notes for {activeSub.shortName} yet</p>
+                <p className="font-display text-base font-bold text-fg">No notes for {activeSub.shortName} yet</p>
                 <p className="mt-1 text-xs text-fg-muted">
                   Be the first student in CSE 1–5 to upload notes for this subject.
                 </p>

@@ -68,7 +68,7 @@ export default function CompleteProfilePage() {
               BN
             </span>
             <div>
-              <p className="font-serif text-base font-bold leading-none text-fg">BatchNotes</p>
+              <p className="font-display text-base font-bold leading-none text-fg">BatchNotes</p>
               <p className="mt-0.5 text-xs text-fg-subtle">Student Onboarding</p>
             </div>
           </div>
@@ -81,7 +81,7 @@ export default function CompleteProfilePage() {
           </button>
         </div>
 
-        <h1 className="font-serif text-2xl font-bold text-fg">Complete your student profile</h1>
+        <h1 className="font-display text-2xl font-bold text-fg">Complete your student profile</h1>
         <p className="mt-1.5 text-sm text-fg-muted">
           Before entering the dashboard, verify your unique <strong>Student ID</strong> and <strong>Section</strong>.
         </p>

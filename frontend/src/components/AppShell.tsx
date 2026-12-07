@@ -94,7 +94,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg p-4">
         <div className="max-w-md rounded-xl border border-danger/30 bg-surface p-6 text-center shadow-sm">
-          <h1 className="font-serif text-xl font-bold text-fg">Backend Unavailable</h1>
+          <h1 className="font-display text-xl font-bold text-fg">Backend Unavailable</h1>
           <p className="mt-2 text-sm text-fg-muted">{backendError}</p>
           <div className="mt-5 flex justify-center gap-2.5">
             <button
@@ -122,11 +122,11 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   const sidebarContent = (
     <div className="flex h-full flex-col bg-surface p-3.5">
       <Link href="/dashboard" className="mb-5 flex items-center gap-3 px-2 py-1.5">
-        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-primary font-serif text-sm font-bold text-on-primary">
+        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-primary font-display text-sm font-bold text-on-primary">
           BN
         </span>
         <div className="min-w-0">
-          <p className="font-serif text-base font-bold leading-none text-fg">BatchNotes</p>
+          <p className="font-display text-base font-bold leading-none text-fg">BatchNotes</p>
           <p className="mt-1 truncate text-[11px] text-fg-subtle">CSE 1 to 5 Academic Hub</p>
         </div>
       </Link>

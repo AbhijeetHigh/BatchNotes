@@ -49,7 +49,7 @@ export function ConfirmDialog({
             <AlertTriangle className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 id="confirm-dialog-title" className="font-serif text-lg font-bold text-fg">
+            <h2 id="confirm-dialog-title" className="font-display text-lg font-bold text-fg">
               {title}
             </h2>
             <p className="mt-1 text-sm text-fg-muted">{description}</p>

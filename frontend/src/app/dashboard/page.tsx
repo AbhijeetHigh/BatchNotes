@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { StatusBadge } from "@/components/StatusBadge";
+import { AnimatedHeadline } from "@/components/TypeMotion";
 import { CoverageBarList, PageEnter, StatTile } from "@/components/WorkspaceMotion";
 import { fetchNotes, fetchStats, fetchSubjects } from "@/lib/api";
 import { SECTIONS, type NoteContribution, type NoteStats, type Subject } from "@/lib/subjects";
@@ -33,9 +34,12 @@ export default function DashboardPage() {
       <PageEnter className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
           <div>
-            <h1 className="font-serif text-3xl font-bold text-fg">
-              Welcome, {user?.fullName ?? "Student"}
-            </h1>
+            <AnimatedHeadline
+              as="h1"
+              scrollTriggered={false}
+              text={`Welcome, ${user?.fullName ?? "Student"}`}
+              className="font-display text-3xl font-bold text-fg"
+            />
             <p className="mt-1 text-sm text-fg-muted">
               Section {user?.section}, Student ID{" "}
               <span className="font-mono font-medium text-fg">{user?.studentId}</span> (MAKAUT
@@ -92,7 +96,7 @@ export default function DashboardPage() {
         <section className="rounded-xl border border-border bg-surface p-5 shadow-xs">
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
-              <h2 className="font-serif text-xl font-bold text-fg">Core Theory Courses (MAKAUT 2026)</h2>
+              <h2 className="font-display text-xl font-bold text-fg">Core Theory Courses (MAKAUT 2026)</h2>
               <p className="text-xs text-fg-muted">
                 Select a theory course or explore all {subjects.length} Theory, Lab, Mandatory, and Sessional subjects.
               </p>
@@ -118,7 +122,7 @@ export default function DashboardPage() {
                         {count} note{count === 1 ? "" : "s"}
                       </span>
                     </div>
-                    <h3 className="font-serif text-lg font-bold text-fg">{sub.name}</h3>
+                    <h3 className="font-display text-lg font-bold text-fg">{sub.name}</h3>
                     <p className="mt-1 text-xs leading-relaxed text-fg-muted">{sub.description}</p>
                   </div>
                   <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs">
@@ -140,7 +144,7 @@ export default function DashboardPage() {
           <div className="rounded-xl border border-border bg-surface p-5 shadow-xs">
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <h2 className="font-serif text-xl font-bold text-fg">Recent Contributions</h2>
+                <h2 className="font-display text-xl font-bold text-fg">Recent Contributions</h2>
                 <p className="text-xs text-fg-muted">Latest verified and pending PDFs across CSE 1–5.</p>
               </div>
               <Link href="/library" className="text-xs font-bold text-primary hover:underline">
@@ -149,7 +153,7 @@ export default function DashboardPage() {
             </div>
             {recent.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border-strong bg-bg p-8 text-center">
-                <p className="font-serif text-base font-bold text-fg">No notes uploaded yet</p>
+                <p className="font-display text-base font-bold text-fg">No notes uploaded yet</p>
                 <p className="mt-1 text-xs text-fg-muted">Upload your first lecture PDF to start the batch archive.</p>
                 <Link
                   href="/contribute"
@@ -188,7 +192,7 @@ export default function DashboardPage() {
           <div className="rounded-xl border border-border bg-surface p-5 shadow-xs">
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <h2 className="font-serif text-xl font-bold text-fg">Section Coverage</h2>
+                <h2 className="font-display text-xl font-bold text-fg">Section Coverage</h2>
                 <p className="text-xs text-fg-muted">Contributions across CSE 1 through CSE 5.</p>
               </div>
               <Link href="/ai-desk" className="text-xs font-bold text-primary hover:underline">
