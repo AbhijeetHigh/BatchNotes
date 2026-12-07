@@ -13,6 +13,7 @@ import { Loader2, LogIn, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@/components/AuthContext";
 import { useToast } from "@/components/ToastProvider";
+import { AnimatedTitleSwap } from "@/components/TypeMotion";
 import { saveProfile } from "@/lib/api";
 import { auth, firebaseErrorMessage, firebaseInitError } from "@/lib/firebase";
 import { SECTIONS } from "@/lib/subjects";
@@ -125,9 +126,12 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
     >
       <div className="mb-5 flex items-baseline justify-between gap-4 border-b border-border pb-4">
         <div>
-          <h2 className="font-serif text-2xl font-bold text-fg">
-            {mode === "signin" ? "Student Sign In" : "Create Student Account"}
-          </h2>
+          <AnimatedTitleSwap
+            valueKey={mode}
+            as="h2"
+            text={mode === "signin" ? "Student Sign In" : "Create Student Account"}
+            className="font-display text-2xl font-bold text-fg"
+          />
           <p className="mt-1 text-xs text-fg-muted">
             Access your CSE section hub with Google or academic email.
           </p>

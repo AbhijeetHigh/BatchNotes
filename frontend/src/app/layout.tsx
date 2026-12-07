@@ -1,21 +1,19 @@
 import type { Metadata } from "next";
-import { Atkinson_Hyperlegible, Crimson_Pro, JetBrains_Mono } from "next/font/google";
+import { Figtree, JetBrains_Mono, Rethink_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 import { AuthProvider } from "@/components/AuthContext";
 import { MotionRoot } from "@/components/MotionRoot";
 import { ToastProvider } from "@/components/ToastProvider";
 import "./globals.css";
 
-const crimson = Crimson_Pro({
+const rethinkSans = Rethink_Sans({
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-crimson",
+  variable: "--font-rethink",
 });
 
-const atkinson = Atkinson_Hyperlegible({
+const figtree = Figtree({
   subsets: ["latin"],
-  weight: ["400", "700"],
-  variable: "--font-atkinson",
+  variable: "--font-figtree",
 });
 
 const jetbrains = JetBrains_Mono({
@@ -33,7 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${crimson.variable} ${atkinson.variable} ${jetbrains.variable}`}
+      className={`${rethinkSans.variable} ${figtree.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
       <body className="min-h-screen bg-bg text-fg font-sans antialiased">

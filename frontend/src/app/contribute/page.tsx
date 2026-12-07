@@ -10,6 +10,7 @@ import { FileDropzone } from "@/components/FileDropzone";
 import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
 import { SubjectSelect } from "@/components/SubjectSelect";
 import { useToast } from "@/components/ToastProvider";
+import { AnimatedHeadline } from "@/components/TypeMotion";
 import { PageEnter } from "@/components/WorkspaceMotion";
 import { fetchSubjects, uploadNote } from "@/lib/api";
 import { SECTIONS, type NoteContribution, type Subject } from "@/lib/subjects";
@@ -89,7 +90,12 @@ function ContributeContent() {
       <PageEnter className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
           <div>
-            <h1 className="font-serif text-3xl font-bold text-fg">Contribute Notes</h1>
+            <AnimatedHeadline
+              as="h1"
+              scrollTriggered={false}
+              text="Contribute Notes"
+              className="font-display text-3xl font-bold text-fg"
+            />
             <p className="mt-1 text-sm text-fg-muted">
               Any student across CSE 1–5 can contribute PDF notes. AI verifies content and preserves your original upload.
             </p>
@@ -105,7 +111,7 @@ function ContributeContent() {
         <div className="grid items-start gap-6 lg:grid-cols-[1.35fr_1fr]">
           <section className="rounded-xl border border-border bg-surface p-6 shadow-xs">
             <div className="mb-4">
-              <h2 className="font-serif text-xl font-bold text-fg">Submit Study Material</h2>
+              <h2 className="font-display text-xl font-bold text-fg">Submit Study Material</h2>
               <p className="mt-0.5 text-xs text-fg-muted">
                 Uploaded PDFs are extracted with PyMuPDF and stored under <code className="font-mono">backend/uploads/</code>.
               </p>
@@ -251,7 +257,7 @@ function ContributeContent() {
 
           <aside className="space-y-4">
             <div className="rounded-xl border border-border bg-surface p-5 shadow-xs">
-              <h2 className="font-serif text-lg font-bold text-fg">How Verification Works</h2>
+              <h2 className="font-display text-lg font-bold text-fg">How Verification Works</h2>
               <div className="mt-3.5 space-y-3.5 text-xs leading-relaxed text-fg-muted">
                 <div className="flex gap-2.5">
                   <FileText className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />

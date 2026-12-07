@@ -9,6 +9,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
+import { AnimatedHeadline } from "@/components/TypeMotion";
 import { AnimatedCategoryTabs, PageEnter } from "@/components/WorkspaceMotion";
 import {
   analyzeNote,
@@ -139,7 +140,12 @@ function AiDeskContent() {
       <PageEnter className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
           <div>
-            <h1 className="font-serif text-3xl font-bold text-fg">AI Study Desk</h1>
+            <AnimatedHeadline
+              as="h1"
+              scrollTriggered={false}
+              text="AI Study Desk"
+              className="font-display text-3xl font-bold text-fg"
+            />
             <p className="mt-1 text-sm text-fg-muted">
               Inspect AI verification outcomes, evidence-backed rectifications, and cross-section module synthesis.
             </p>
@@ -173,14 +179,14 @@ function AiDeskContent() {
               transition={{ duration: 0.18 }}
               className="rounded-xl border border-border bg-surface p-5 shadow-xs"
             >
-          <h2 className="font-serif text-xl font-bold text-fg">Inspect a Submitted Note</h2>
+          <h2 className="font-display text-xl font-bold text-fg">Inspect a Submitted Note</h2>
           <p className="mt-0.5 text-xs text-fg-muted">
             AI keys remain strictly server-side in FastAPI; original student PDFs are always preserved unmodified.
           </p>
 
           {notes.length === 0 ? (
             <div className="mt-4 rounded-xl border border-dashed border-border-strong bg-bg p-8 text-center">
-              <p className="font-serif text-base font-bold text-fg">No contributions to inspect yet</p>
+              <p className="font-display text-base font-bold text-fg">No contributions to inspect yet</p>
               <p className="mt-1 text-xs text-fg-muted">
                 Upload a PDF note first so FastAPI + PyMuPDF can extract text and verify accuracy.
               </p>
@@ -226,7 +232,7 @@ function AiDeskContent() {
                           {selectedNote.contributorSection}
                         </span>
                       </div>
-                      <h3 className="font-serif text-xl font-bold text-fg">{selectedNote.topic}</h3>
+                      <h3 className="font-display text-xl font-bold text-fg">{selectedNote.topic}</h3>
                       <p className="mt-0.5 text-xs text-fg-subtle">
                         Uploaded by {selectedNote.contributorName} ({selectedNote.contributorStudentId}),{" "}
                         {formatDate(selectedNote.createdAt)}
@@ -344,7 +350,7 @@ function AiDeskContent() {
               transition={{ duration: 0.18 }}
               className="rounded-xl border border-border bg-surface p-5 shadow-xs"
             >
-          <h2 className="font-serif text-xl font-bold text-fg">Module-Wise Synthesis Map</h2>
+          <h2 className="font-display text-xl font-bold text-fg">Module-Wise Synthesis Map</h2>
           <p className="mt-0.5 text-xs text-fg-muted">
             Merge contributions across CSE 1–5 per Subject and Module into unified Markdown study guides.
           </p>
@@ -400,7 +406,7 @@ function AiDeskContent() {
           {synthOutput && (
             <div className="mt-5 rounded-xl border border-border bg-bg p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <strong className="font-serif text-base text-fg">
+                <strong className="font-display text-base text-fg">
                   Module Synthesis ({synthOutput.subjectName}, Module {synthOutput.moduleNumber})
                 </strong>
                 <div className="flex items-center gap-2">

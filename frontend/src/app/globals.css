@@ -1,4 +1,4 @@
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R4 V5 · portfolio · cut decorative eyebrows and generic card grids to lead with 3D syllabus lattice and live auth workspace */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R4 V5 · portfolio · swapped monochrome Crimson Pro serif for Rethink Sans display + Figtree body + GPU masked font choreography while preserving palette */
 @import "tailwindcss";
 
 :root {
@@ -79,8 +79,8 @@
 }
 
 @theme inline {
-  --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-crimson), ui-serif, Georgia, serif;
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-rethink), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -123,6 +123,13 @@
   ::selection {
     background-color: var(--accent-soft);
     color: var(--fg);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.025em;
   }
 
   h1,

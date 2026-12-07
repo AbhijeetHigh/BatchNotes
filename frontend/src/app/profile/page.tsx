@@ -9,6 +9,7 @@ import { useAuth } from "@/components/AuthContext";
 import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
+import { AnimatedHeadline } from "@/components/TypeMotion";
 import { PageEnter } from "@/components/WorkspaceMotion";
 import { fetchNotes, saveProfile } from "@/lib/api";
 import { auth } from "@/lib/firebase";
@@ -87,7 +88,12 @@ export default function ProfilePage() {
       <PageEnter className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
           <div>
-            <h1 className="font-serif text-3xl font-bold text-fg">My Profile</h1>
+            <AnimatedHeadline
+              as="h1"
+              scrollTriggered={false}
+              text="My Profile"
+              className="font-display text-3xl font-bold text-fg"
+            />
             <p className="mt-1 text-sm text-fg-muted">View and update your student profile synced across devices.</p>
           </div>
           <div className="flex flex-wrap gap-2.5">
@@ -114,7 +120,7 @@ export default function ProfilePage() {
           <section className="rounded-xl border border-border bg-surface p-6 shadow-xs">
             <div className="mb-4 flex items-center justify-between gap-2">
               <div>
-                <h2 className="font-serif text-xl font-bold text-fg">Student Details</h2>
+                <h2 className="font-display text-xl font-bold text-fg">Student Details</h2>
                 <p className="text-xs text-fg-muted">Updates verify Student ID uniqueness server-side.</p>
               </div>
               <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
@@ -203,12 +209,12 @@ export default function ProfilePage() {
           </section>
 
           <section className="rounded-xl border border-border bg-surface p-6 shadow-xs">
-            <h2 className="font-serif text-xl font-bold text-fg">Your Contribution History</h2>
+            <h2 className="font-display text-xl font-bold text-fg">Your Contribution History</h2>
             <p className="mt-0.5 text-xs text-fg-muted">Notes submitted from your student account.</p>
 
             {mine.length === 0 ? (
               <div className="mt-4 rounded-xl border border-dashed border-border-strong bg-bg p-8 text-center">
-                <p className="font-serif text-base font-bold text-fg">No contributions yet</p>
+                <p className="font-display text-base font-bold text-fg">No contributions yet</p>
                 <p className="mt-1 text-xs text-fg-muted">PDFs you upload will appear here.</p>
                 <Link
                   href="/contribute"

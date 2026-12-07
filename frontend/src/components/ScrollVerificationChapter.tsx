@@ -4,6 +4,7 @@ import { motion, useMotionValueEvent, useScroll } from "motion/react";
 import { FileCheck2, Layers, ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import { ScrollArchitectureScene } from "@/components/ScrollArchitectureScene";
+import { AnimatedHeadline } from "@/components/TypeMotion";
 import { cn } from "@/lib/utils";
 
 const PIPELINE_CHAPTERS = [
@@ -64,9 +65,11 @@ export function ScrollVerificationChapter({ onOpenAuth }: ScrollVerificationChap
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-14 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
           <div className="lg:col-span-6">
-            <h2 className="font-serif text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[3rem]">
-              Three verified layers, zero lost sources.
-            </h2>
+            <AnimatedHeadline
+              as="h2"
+              text="Three verified layers, zero lost sources."
+              className="font-display text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[3rem]"
+            />
           </div>
           <div className="lg:col-span-6">
             <p className="max-w-[54ch] text-base leading-relaxed text-fg-muted sm:text-lg">
@@ -148,7 +151,7 @@ export function ScrollVerificationChapter({ onOpenAuth }: ScrollVerificationChap
                     <span className="text-xs font-medium text-fg-subtle">{chap.detail}</span>
                   </div>
 
-                  <h3 className="mt-4 font-serif text-2xl font-bold text-fg">{chap.title}</h3>
+                  <h3 className="mt-4 font-display text-2xl font-bold text-fg">{chap.title}</h3>
                   <p className="mt-2 max-w-[54ch] text-sm leading-relaxed text-fg-muted sm:text-base">
                     {chap.summary}
                   </p>

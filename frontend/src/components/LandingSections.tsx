@@ -18,6 +18,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useMemo, useState, type PointerEvent, type ReactNode } from "react";
+import { AnimatedHeadline, AnimatedTitleSwap } from "@/components/TypeMotion";
 import {
   MAKAUT_2026_FALLBACK,
   type AiStatus,
@@ -182,9 +183,11 @@ export function LandingSyllabusExplorer({ onOpenAuth }: { onOpenAuth: () => void
     >
       <div className="mb-12 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
         <div className="lg:col-span-6">
-          <h2 className="font-serif text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[3rem]">
-            Built around your exact 2026 curriculum.
-          </h2>
+          <AnimatedHeadline
+            as="h2"
+            text="Built around your exact 2026 curriculum."
+            className="font-display text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[3rem]"
+          />
         </div>
         <div className="lg:col-span-6">
           <p className="max-w-[54ch] text-base leading-relaxed text-fg-muted sm:text-lg">
@@ -291,9 +294,12 @@ export function LandingSyllabusExplorer({ onOpenAuth }: { onOpenAuth: () => void
                     <span className="font-mono text-xs font-semibold text-accent">
                       {selectedSubject.code}
                     </span>
-                    <h3 className="mt-1 font-serif text-2xl font-bold text-fg sm:text-3xl">
-                      {selectedSubject.name}
-                    </h3>
+                    <AnimatedTitleSwap
+                      valueKey={selectedSubject.id}
+                      as="h3"
+                      text={selectedSubject.name}
+                      className="mt-1 font-display text-2xl font-bold text-fg sm:text-3xl"
+                    />
                   </div>
                   <span className="rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-semibold text-fg-muted">
                     {selectedSubject.semesterNote}
@@ -353,9 +359,11 @@ export function LandingVerificationShowcase() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-10 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl">
-            <h2 className="font-serif text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[3rem]">
-              Original PDFs stay untouched.
-            </h2>
+            <AnimatedHeadline
+              as="h2"
+              text="Original PDFs stay untouched."
+              className="font-display text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[3rem]"
+            />
             <p className="mt-3 text-base leading-relaxed text-fg-muted sm:text-lg">
               Compare preserved source files side by side with AI verification checks and textbook
               references before exams.
@@ -548,9 +556,11 @@ export function LandingWorkflowRows({ onOpenAuth }: { onOpenAuth: () => void }) 
           transition={{ duration: 0.4 }}
           className="lg:col-span-4"
         >
-          <h2 className="font-serif text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[2.75rem]">
-            Built for daily lecture workflows.
-          </h2>
+          <AnimatedHeadline
+            as="h2"
+            text="Built for daily lecture workflows."
+            className="font-display text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[2.75rem]"
+          />
           <p className="mt-4 text-base leading-relaxed text-fg-muted">
             Every permission check, PDF upload, and synthesis call runs against verified server
             endpoints.

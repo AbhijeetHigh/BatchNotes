@@ -14,15 +14,20 @@ import {
   LandingWorkflowRows,
 } from "@/components/LandingSections";
 import { ScrollVerificationChapter } from "@/components/ScrollVerificationChapter";
+import {
+  AnimatedFigure,
+  AnimatedHeadline,
+  NavUnderlineLink,
+} from "@/components/TypeMotion";
 import { firebaseInitError } from "@/lib/firebase";
 import { SECTIONS } from "@/lib/subjects";
 import { cn } from "@/lib/utils";
 
 const HERO_FACTS = [
-  { figure: "14", label: "MAKAUT 2026 courses across 4 categories" },
-  { figure: "CSE 1 to 5", label: "Cross-section module notes alignment" },
-  { figure: "25 MB", label: "Validated PDF uploads parsed with PyMuPDF" },
-  { figure: "100%", label: "Original contributed PDFs preserved" },
+  { figure: "14", num: 14, suffix: "", label: "MAKAUT 2026 courses across 4 categories" },
+  { figure: "CSE 1 to 5", num: null, suffix: "", label: "Cross-section module notes alignment" },
+  { figure: "25 MB", num: 25, suffix: " MB", label: "Validated PDF uploads parsed with PyMuPDF" },
+  { figure: "100%", num: 100, suffix: "%", label: "Original contributed PDFs preserved" },
 ];
 
 const ACCESS_GUARANTEES = [
@@ -137,34 +142,14 @@ export default function LandingPage() {
                 className="text-accent"
               />
             </svg>
-            <span className="font-serif text-xl font-bold tracking-tight text-fg">BatchNotes</span>
+            <span className="font-display text-xl font-bold tracking-tight text-fg">BatchNotes</span>
           </a>
 
           <nav aria-label="Landing navigation" className="hidden items-center gap-7 md:flex">
-            <a
-              href="#pipeline"
-              className="whitespace-nowrap text-sm font-medium text-fg-muted transition-colors hover:text-fg"
-            >
-              Pipeline
-            </a>
-            <a
-              href="#syllabus"
-              className="whitespace-nowrap text-sm font-medium text-fg-muted transition-colors hover:text-fg"
-            >
-              Syllabus
-            </a>
-            <a
-              href="#verification"
-              className="whitespace-nowrap text-sm font-medium text-fg-muted transition-colors hover:text-fg"
-            >
-              AI Desk
-            </a>
-            <a
-              href="#workflow"
-              className="whitespace-nowrap text-sm font-medium text-fg-muted transition-colors hover:text-fg"
-            >
-              Workflow
-            </a>
+            <NavUnderlineLink href="#pipeline" label="Pipeline" />
+            <NavUnderlineLink href="#syllabus" label="Syllabus" />
+            <NavUnderlineLink href="#verification" label="AI Desk" />
+            <NavUnderlineLink href="#workflow" label="Workflow" />
           </nav>
 
           <div className="flex items-center gap-2.5">
@@ -218,9 +203,12 @@ export default function LandingPage() {
 
           <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] lg:gap-10">
             <div className="min-w-0">
-              <h1 className="font-serif text-4xl font-bold leading-[1.04] tracking-tight text-fg sm:text-5xl lg:text-[4.15rem]">
-                Shared CSE notes, verified together.
-              </h1>
+              <AnimatedHeadline
+                as="h1"
+                scrollTriggered={false}
+                text="Shared CSE notes, verified together."
+                className="font-display text-4xl font-bold leading-[1.04] tracking-tight text-fg sm:text-5xl lg:text-[4.15rem]"
+              />
               <p className="mt-5 max-w-[44ch] text-base leading-relaxed text-fg-muted sm:text-xl">
                 Share CSE 1 to 5 PDFs across all 14 MAKAUT courses.
               </p>
@@ -293,8 +281,12 @@ export default function LandingPage() {
                 transition={{ duration: 0.35, delay: idx * 0.06 }}
                 className="px-2 py-8 sm:px-6 lg:first:pl-0 lg:last:pr-0"
               >
-                <p className="font-serif text-3xl font-bold tabular-nums text-fg sm:text-4xl">
-                  {item.figure}
+                <p className="font-display text-3xl font-bold tabular-nums text-fg sm:text-4xl">
+                  {item.num !== null ? (
+                    <AnimatedFigure value={item.num} suffix={item.suffix} />
+                  ) : (
+                    item.figure
+                  )}
                 </p>
                 <p className="mt-2 text-sm text-fg-muted">{item.label}</p>
               </motion.div>
@@ -325,9 +317,11 @@ export default function LandingPage() {
         >
           <div className="mx-auto grid max-w-7xl grid-cols-1 items-start gap-12 px-4 sm:px-6 lg:grid-cols-12 lg:px-8">
             <div className="lg:col-span-5">
-              <h2 className="font-serif text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[2.85rem]">
-                Ready for First-Year CSE?
-              </h2>
+              <AnimatedHeadline
+                as="h2"
+                text="Ready for First-Year CSE?"
+                className="font-display text-3xl font-bold leading-tight text-fg sm:text-4xl lg:text-[2.85rem]"
+              />
               <p className="mt-4 max-w-[46ch] text-base leading-relaxed text-fg-muted">
                 Sign in with Google or register your uppercase Student ID to access verified module
                 PDFs and the AI Study Desk.
@@ -355,7 +349,7 @@ export default function LandingPage() {
       <footer className="border-t border-border bg-bg py-12">
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
           <div>
-            <p className="font-serif text-lg font-bold text-fg">BatchNotes</p>
+            <p className="font-display text-lg font-bold text-fg">BatchNotes</p>
             <p className="mt-1 text-xs text-fg-subtle">
               MAKAUT First-Year 2026-27 Academic Archive for CSE Sections 1 to 5.
             </p>

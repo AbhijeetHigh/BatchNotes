@@ -3,6 +3,7 @@
 import { motion } from "motion/react";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { AnimatedFigure } from "@/components/TypeMotion";
 import { cn } from "@/lib/utils";
 
 /** Subtle, reduced-motion-safe entrance wrapper without hiding SSR text at opacity 0. */
@@ -44,7 +45,9 @@ export function StatTile({ label, value, meta, icon: Icon, tone = "primary" }: S
           <Icon className="size-4" aria-hidden="true" />
         </span>
       </div>
-      <div className="mt-3 font-serif text-3xl font-bold tabular-nums text-fg">{value}</div>
+      <div className="mt-3 font-display text-3xl font-bold tabular-nums text-fg">
+        {typeof value === "number" ? <AnimatedFigure value={value} /> : value}
+      </div>
       <p className="mt-1 text-xs text-fg-subtle">{meta}</p>
     </div>
   );

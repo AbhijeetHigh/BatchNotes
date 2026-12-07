@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SubjectSelect } from "@/components/SubjectSelect";
 import { useToast } from "@/components/ToastProvider";
+import { AnimatedHeadline } from "@/components/TypeMotion";
 import { PageEnter } from "@/components/WorkspaceMotion";
 import { deleteNote, downloadPdf, fetchNotes, fetchSubjects } from "@/lib/api";
 import { AI_STATUSES, SECTIONS, type NoteContribution, type Subject } from "@/lib/subjects";
@@ -99,7 +100,12 @@ function LibraryContent() {
     <AppShell title="Notes Library">
       <PageEnter className="space-y-6">
         <div className="border-b border-border pb-5">
-          <h1 className="font-serif text-3xl font-bold text-fg">Notes Library</h1>
+          <AnimatedHeadline
+            as="h1"
+            scrollTriggered={false}
+            text="Notes Library"
+            className="font-display text-3xl font-bold text-fg"
+          />
           <p className="mt-1 text-sm text-fg-muted">
             Search and filter student-contributed PDFs across CSE 1–5 by course, module, and AI verification status.
           </p>
@@ -230,7 +236,7 @@ function LibraryContent() {
           </div>
         ) : notes.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border-strong bg-surface p-10 text-center">
-            <h2 className="font-serif text-xl font-bold text-fg">
+            <h2 className="font-display text-xl font-bold text-fg">
               {hasFilters ? "No matching notes found" : "The Notes Library is empty"}
             </h2>
             <p className="mx-auto mt-1.5 max-w-md text-sm text-fg-muted">
@@ -273,7 +279,7 @@ function LibraryContent() {
                             {n.contributorSection}
                           </span>
                         </div>
-                        <h2 className="font-serif text-xl font-bold text-fg">{n.topic}</h2>
+                        <h2 className="font-display text-xl font-bold text-fg">{n.topic}</h2>
                         <p className="mt-0.5 text-xs text-fg-muted">
                           {n.subjectName}: {n.moduleTitle}
                         </p>
