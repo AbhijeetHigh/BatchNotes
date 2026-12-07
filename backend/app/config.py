@@ -40,7 +40,7 @@ class Settings:
             port=int(os.getenv("PORT", "8000")),
             data_dir=backend_root / "data",
             uploads_dir=backend_root / "uploads",
-            firebase_project_id=os.getenv("FIREBASE_PROJECT_ID", "").strip(),
+            firebase_project_id=os.getenv("FIREBASE_PROJECT_ID", "batchnotes-c3d9f").strip(),
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
             open_ai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
             cors_origins=origins,

@@ -89,11 +89,14 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         try {
           await updateProfile(cred.user, { displayName: fullName.trim() });
-          await saveProfile({
+          const profileRes = await saveProfile({
             fullName: fullName.trim(),
             studentId: studentId.trim().toUpperCase(),
             section,
           });
+          if (!profileRes.ok) {
+            throw new Error(profileRes.error);
+          }
           await refreshProfile();
           showToast("Account created for BatchNotes.", "success");
         } catch (backendErr) {

@@ -4,6 +4,7 @@ import secrets
 import sqlite3
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
@@ -12,7 +13,7 @@ from .ai import analyze_note_content, synthesize_module_notes
 from .auth import FirebaseVerifier, extract_provider, needs_profile_completion
 from .config import Settings
 from .db import Database
-from .pdf_utils import extract_pdf_text, resolve_pdf, store_pdf, validate_pdf_upload
+from .pdf_utils import extract_pdf_text, read_upload_limited, resolve_pdf, store_pdf, validate_pdf_upload
 from .subjects import SECTIONS, STATUS_PENDING, SUBJECTS, SUBJECT_BY_ID, get_module
 
 
@@ -20,6 +21,15 @@ class ProfileUpdateBody(BaseModel):
     fullName: str = ""
     studentId: str = ""
     section: str = ""
+
+
+class NoteUpdateBody(BaseModel):
+    subjectId: str | None = None
+    moduleNumber: int | None = None
+    topic: str | None = None
+    section: str | None = None
+    description: str | None = None
+    sourceText: str | None = None
 
 
 class AnalyzeBody(BaseModel):
@@ -49,13 +59,22 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization"],
     )
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(_req: Request, exc: HTTPException) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content={"ok": False, "error": exc.detail})
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(_req: Request, exc: RequestValidationError) -> JSONResponse:
+        first = exc.errors()[0] if exc.errors() else {}
+        loc = [str(p) for p in first.get("loc", []) if p not in ("body", "query", "path")]
+        field = ".".join(loc)
+        msg = first.get("msg") or "Invalid request payload."
+        detail = f"{field}: {msg}" if field else str(msg)
+        return JSONResponse(status_code=400, content={"ok": False, "error": detail})
 
     def require_user(request: Request) -> dict:
         auth = request.headers.get("authorization", "")
@@ -221,7 +240,7 @@ def create_app(
     @app.post("/api/v1/notes", status_code=201)
     async def create_note(
         subjectId: str = Form(""),
-        moduleNumber: int = Form(0),
+        moduleNumber: str = Form(""),
         topic: str = Form(""),
         section: str = Form(""),
         description: str = Form(""),
@@ -235,7 +254,11 @@ def create_app(
         subject = SUBJECT_BY_ID.get(subjectId.strip().lower())
         if not subject:
             raise HTTPException(status_code=400, detail="Please choose a valid subject.")
-        module = get_module(subject, moduleNumber)
+        try:
+            parsed_module = int(str(moduleNumber).strip())
+        except ValueError:
+            parsed_module = 0
+        module = get_module(subject, parsed_module)
         if not module:
             raise HTTPException(status_code=400, detail=f"Please select a valid module for {subject['name']}.")
 
@@ -246,10 +269,17 @@ def create_app(
         if clean_section not in SECTIONS:
             raise HTTPException(status_code=400, detail="Please select a valid section (CSE 1 to CSE 5).")
 
-        raw_bytes = await file.read()
+        raw_bytes = await read_upload_limited(file, cfg.max_upload_bytes)
+        if raw_bytes is None:
+            max_mb = cfg.max_upload_bytes // (1024 * 1024)
+            raise HTTPException(status_code=413, detail=f"PDF exceeds maximum allowed size ({max_mb} MB).")
+
         clean_name, err_code, err_msg = validate_pdf_upload(file.filename or "", raw_bytes, cfg.max_upload_bytes)
         if not clean_name:
             raise HTTPException(status_code=err_code, detail=err_msg)
+
+        raw_ct = (file.content_type or "").strip().lower()
+        file_type = "application/pdf" if raw_ct in ("", "application/octet-stream") else (file.content_type or "application/pdf")
 
         note_id = f"note_{int(datetime.now(timezone.utc).timestamp() * 1000)}_{secrets.token_hex(2)}"
         rel_path = store_pdf(
@@ -264,42 +294,48 @@ def create_app(
         extracted = extract_pdf_text(raw_bytes)
         now = _now_iso()
 
-        with db.connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO notes (
-                    id, subject_id, subject_code, subject_name, module_number, module_title,
-                    topic, description, source_text, extracted_pdf_text,
-                    file_name, file_size_bytes, file_type, storage_rel_path,
-                    contributor_id, contributor_name, contributor_student_id, contributor_section,
-                    ai_status, ai_review_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
-                """,
-                (
-                    note_id,
-                    subject["id"],
-                    subject["code"],
-                    subject["name"],
-                    module["number"],
-                    module["title"],
-                    clean_topic,
-                    description.strip(),
-                    sourceText.strip(),
-                    extracted,
-                    clean_name,
-                    len(raw_bytes),
-                    file.content_type or "application/pdf",
-                    rel_path,
-                    user["id"],
-                    user["fullName"],
-                    user["studentId"],
-                    clean_section,
-                    STATUS_PENDING,
-                    now,
-                    now,
-                ),
-            )
-            row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        try:
+            with db.connect() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO notes (
+                        id, subject_id, subject_code, subject_name, module_number, module_title,
+                        topic, description, source_text, extracted_pdf_text,
+                        file_name, file_size_bytes, file_type, storage_rel_path,
+                        contributor_id, contributor_name, contributor_student_id, contributor_section,
+                        ai_status, ai_review_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+                    """,
+                    (
+                        note_id,
+                        subject["id"],
+                        subject["code"],
+                        subject["name"],
+                        module["number"],
+                        module["title"],
+                        clean_topic,
+                        description.strip(),
+                        sourceText.strip(),
+                        extracted,
+                        clean_name,
+                        len(raw_bytes),
+                        file_type,
+                        rel_path,
+                        user["id"],
+                        user["fullName"],
+                        user["studentId"],
+                        clean_section,
+                        STATUS_PENDING,
+                        now,
+                        now,
+                    ),
+                )
+                row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        except Exception:
+            written = resolve_pdf(cfg.uploads_dir, rel_path)
+            if written:
+                written.unlink(missing_ok=True)
+            raise
 
         return {"ok": True, "note": db.note_row_to_dict(row, include_extracted_text=True)}
 
@@ -311,8 +347,69 @@ def create_app(
             raise HTTPException(status_code=404, detail="Contribution not found.")
         return {"ok": True, "note": db.note_row_to_dict(row, include_extracted_text=True)}
 
+    @app.patch("/api/v1/notes/{note_id}")
+    async def update_note(note_id: str, body: NoteUpdateBody, user: dict = Depends(require_user)) -> dict:
+        with db.connect() as conn:
+            row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+            if row["contributor_id"] != user["id"]:
+                raise HTTPException(status_code=403, detail="Only the original contributor can edit this note.")
+
+            next_subject_id = (body.subjectId if body.subjectId is not None else row["subject_id"]).strip().lower()
+            subject = SUBJECT_BY_ID.get(next_subject_id)
+            if not subject:
+                raise HTTPException(status_code=400, detail="Please choose a valid subject.")
+
+            next_mod_num = body.moduleNumber if body.moduleNumber is not None else row["module_number"]
+            module = get_module(subject, next_mod_num)
+            if not module:
+                raise HTTPException(status_code=400, detail=f"Please select a valid module for {subject['name']}.")
+
+            next_topic = (body.topic if body.topic is not None else row["topic"]).strip()
+            if len(next_topic) < 3:
+                raise HTTPException(status_code=400, detail="Please enter a topic title (at least 3 characters).")
+
+            next_section = (body.section if body.section is not None else row["contributor_section"]).strip()
+            if next_section not in SECTIONS:
+                raise HTTPException(status_code=400, detail="Please select a valid section (CSE 1 to CSE 5).")
+
+            next_desc = (body.description if body.description is not None else row["description"]).strip()
+            next_source = (body.sourceText if body.sourceText is not None else row["source_text"]).strip()
+            now = _now_iso()
+
+            conn.execute(
+                """
+                UPDATE notes
+                SET subject_id = ?, subject_code = ?, subject_name = ?,
+                    module_number = ?, module_title = ?, topic = ?,
+                    contributor_section = ?, description = ?, source_text = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    subject["id"],
+                    subject["code"],
+                    subject["name"],
+                    module["number"],
+                    module["title"],
+                    next_topic,
+                    next_section,
+                    next_desc,
+                    next_source,
+                    now,
+                    note_id,
+                ),
+            )
+            updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+
+        return {"ok": True, "note": db.note_row_to_dict(updated, include_extracted_text=True)}
+
     @app.get("/api/v1/notes/{note_id}/download")
-    async def download_note(note_id: str, _user: dict = Depends(require_user)) -> FileResponse:
+    async def download_note(
+        note_id: str,
+        inline: bool = Query(default=False),
+        _user: dict = Depends(require_user),
+    ) -> FileResponse:
         with db.connect() as conn:
             row = conn.execute("SELECT file_name, storage_rel_path FROM notes WHERE id = ?", (note_id,)).fetchone()
         if not row:
@@ -320,7 +417,12 @@ def create_app(
         pdf_path = resolve_pdf(cfg.uploads_dir, row["storage_rel_path"])
         if not pdf_path:
             raise HTTPException(status_code=404, detail="PDF file not found on server.")
-        return FileResponse(path=pdf_path, media_type="application/pdf", filename=row["file_name"])
+        return FileResponse(
+            path=pdf_path,
+            media_type="application/pdf",
+            filename=row["file_name"],
+            content_disposition_type="inline" if inline else "attachment",
+        )
 
     @app.delete("/api/v1/notes/{note_id}")
     async def delete_note(note_id: str, user: dict = Depends(require_user)) -> dict:

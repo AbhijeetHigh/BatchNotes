@@ -119,24 +119,104 @@ export async function fetchNoteById(id: string) {
   return apiRequest<{ note: NoteContribution }>(`/notes/${encodeURIComponent(id)}`);
 }
 
-export async function uploadNote(payload: {
-  subjectId: string;
-  moduleNumber: string | number;
-  topic: string;
-  section: string;
-  description: string;
-  sourceText: string;
-  file: File;
-}) {
-  const form = new FormData();
-  form.append("subjectId", payload.subjectId);
-  form.append("moduleNumber", String(payload.moduleNumber));
-  form.append("topic", payload.topic);
-  form.append("section", payload.section);
-  form.append("description", payload.description);
-  form.append("sourceText", payload.sourceText);
-  form.append("file", payload.file);
-  return apiRequest<{ note: NoteContribution }>("/notes", { method: "POST", body: form });
+export async function uploadNote(
+  payload: {
+    subjectId: string;
+    moduleNumber: string | number;
+    topic: string;
+    section: string;
+    description: string;
+    sourceText: string;
+    file: File;
+  },
+  onProgress?: (percent: number) => void,
+): Promise<ApiResponse<{ note: NoteContribution }>> {
+  const buildForm = () => {
+    const form = new FormData();
+    form.append("subjectId", payload.subjectId);
+    form.append("moduleNumber", String(payload.moduleNumber));
+    form.append("topic", payload.topic);
+    form.append("section", payload.section);
+    form.append("description", payload.description);
+    form.append("sourceText", payload.sourceText);
+    form.append("file", payload.file);
+    return form;
+  };
+
+  if (typeof XMLHttpRequest === "undefined" || !onProgress) {
+    return apiRequest<{ note: NoteContribution }>("/notes", { method: "POST", body: buildForm() });
+  }
+
+  const url = `${API_BASE}/notes`;
+
+  const sendWithXhr = (token: string): Promise<ApiResponse<{ note: NoteContribution }>> =>
+    new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url);
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        onProgress(100);
+        let data: Record<string, unknown> = {};
+        try {
+          data = xhr.responseText ? (JSON.parse(xhr.responseText) as Record<string, unknown>) : {};
+        } catch {
+          data = {};
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && data.ok !== false) {
+          resolve({ ...(data as { note: NoteContribution }), ok: true, status: xhr.status });
+          return;
+        }
+        const msg =
+          typeof data.error === "string" && data.error
+            ? data.error
+            : `Upload failed (${xhr.status}).`;
+        resolve({ ok: false, status: xhr.status, error: msg });
+      };
+
+      xhr.onerror = () => {
+        resolve({
+          ok: false,
+          status: 0,
+          error: `Cannot reach BatchNotes backend at ${url}. Ensure FastAPI is running.`,
+        });
+      };
+
+      xhr.send(buildForm());
+    });
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const token = await getIdToken(attempt === 1);
+    const res = await sendWithXhr(token);
+    if (!res.ok && res.status === 401 && attempt === 0 && auth?.currentUser) {
+      continue;
+    }
+    return res;
+  }
+  return { ok: false, status: 401, error: "Authentication expired. Please sign in again." };
+}
+
+export async function updateNote(
+  noteId: string,
+  payload: {
+    subjectId?: string;
+    moduleNumber?: number;
+    topic?: string;
+    section?: string;
+    description?: string;
+    sourceText?: string;
+  },
+) {
+  return apiRequest<{ note: NoteContribution }>(`/notes/${encodeURIComponent(noteId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function deleteNote(noteId: string) {
@@ -145,21 +225,44 @@ export async function deleteNote(noteId: string) {
   });
 }
 
-export async function downloadPdf(noteId: string, fileName: string): Promise<{ ok: boolean; error?: string }> {
-  const url = `${API_BASE}/notes/${encodeURIComponent(noteId)}/download`;
-  try {
-    const token = await getIdToken(false);
-    const resp = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (!resp.ok) {
-      const err = (await resp.json().catch(() => ({}))) as { error?: string };
-      return { ok: false, error: err.error || `Failed to download PDF (${resp.status}).` };
+async function fetchAuthorizedBlob(
+  path: string,
+): Promise<{ ok: true; blob: Blob } | { ok: false; error: string }> {
+  const url = `${API_BASE}${path}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const token = await getIdToken(attempt === 1);
+      const resp = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      if (resp.status === 401 && attempt === 0 && auth?.currentUser) {
+        continue;
+      }
+      if (!resp.ok) {
+        const err = (await resp.json().catch(() => ({}))) as { error?: string };
+        return { ok: false, error: err.error || `Failed to load PDF (${resp.status}).` };
+      }
+      const blob = await resp.blob();
+      return { ok: true, blob };
+    } catch {
+      return { ok: false, error: "Cannot reach the BatchNotes server to load this PDF." };
     }
-    const blob = await resp.blob();
-    downloadBlob(blob, fileName || "batchnotes.pdf");
-    return { ok: true };
-  } catch {
-    return { ok: false, error: "Cannot reach the BatchNotes server to download this PDF." };
   }
+  return { ok: false, error: "Authentication expired. Please sign in again." };
+}
+
+export async function downloadPdf(noteId: string, fileName: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetchAuthorizedBlob(`/notes/${encodeURIComponent(noteId)}/download`);
+  if (!res.ok) return res;
+  downloadBlob(res.blob, fileName || "batchnotes.pdf");
+  return { ok: true };
+}
+
+export async function fetchPdfPreviewUrl(
+  noteId: string,
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const res = await fetchAuthorizedBlob(`/notes/${encodeURIComponent(noteId)}/download?inline=true`);
+  if (!res.ok) return res;
+  const pdfBlob = res.blob.type === "application/pdf" ? res.blob : new Blob([res.blob], { type: "application/pdf" });
+  return { ok: true, url: URL.createObjectURL(pdfBlob) };
 }
 
 export async function analyzeNote(noteId: string) {

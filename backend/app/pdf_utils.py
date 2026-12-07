@@ -21,9 +21,24 @@ def validate_pdf_upload(raw_name: str, data: bytes, max_bytes: int) -> tuple[str
         return None, 400, "Please attach a non-empty PDF file."
     if len(data) > max_bytes:
         return None, 413, f"PDF exceeds maximum allowed size ({max_bytes // (1024 * 1024)} MB)."
-    if not data.lstrip().startswith(b"%PDF-"):
+    if b"%PDF-" not in data[:1024]:
         return None, 400, "Uploaded file is not a valid PDF document."
     return clean_name, 200, ""
+
+
+async def read_upload_limited(upload: object, max_bytes: int, chunk_size: int = 65536) -> bytes | None:
+    """Read an UploadFile in chunks, returning None immediately if size exceeds max_bytes."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(chunk_size)  # type: ignore[attr-defined]
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def extract_pdf_text(data: bytes) -> str:

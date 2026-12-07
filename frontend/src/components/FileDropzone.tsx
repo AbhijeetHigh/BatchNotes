@@ -26,6 +26,10 @@ export function FileDropzone({
   const [announce, setAnnounce] = React.useState("");
   const id = React.useId();
 
+  React.useEffect(() => {
+    if (file) setLocalError("");
+  }, [file]);
+
   const validateAndSet = (incoming: File | null) => {
     if (!incoming) return;
     const isPdf = incoming.type === "application/pdf" || incoming.name.toLowerCase().endsWith(".pdf");

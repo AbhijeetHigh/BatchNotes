@@ -1,19 +1,20 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Download, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import { Download, Eye, Pencil, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { PdfPreviewModal } from "@/components/PdfPreviewModal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SubjectSelect } from "@/components/SubjectSelect";
 import { useToast } from "@/components/ToastProvider";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { PageEnter } from "@/components/WorkspaceMotion";
-import { deleteNote, downloadPdf, fetchNotes, fetchSubjects } from "@/lib/api";
+import { deleteNote, downloadPdf, fetchNotes, fetchSubjects, updateNote } from "@/lib/api";
 import { AI_STATUSES, SECTIONS, type NoteContribution, type Subject } from "@/lib/subjects";
 import { formatDate, formatFileSize } from "@/lib/utils";
 
@@ -29,9 +30,18 @@ function LibraryContent() {
   const [section, setSection] = useState(searchParams.get("section") || "");
   const [aiStatus, setAiStatus] = useState("");
   const [moduleNum, setModuleNum] = useState(searchParams.get("module") || "");
+  const [onlyMine, setOnlyMine] = useState(searchParams.get("mine") === "1");
 
   const [notes, setNotes] = useState<NoteContribution[]>([]);
   const [loadingList, setLoadingList] = useState(true);
+  const [previewNote, setPreviewNote] = useState<NoteContribution | null>(null);
+  const [editTarget, setEditTarget] = useState<NoteContribution | null>(null);
+  const [editTopic, setEditTopic] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editSubjectId, setEditSubjectId] = useState("");
+  const [editModuleNumber, setEditModuleNumber] = useState("");
+  const [editSection, setEditSection] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<NoteContribution | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -56,6 +66,7 @@ function LibraryContent() {
       section,
       aiStatus,
       moduleNumber: moduleNum,
+      contributorId: onlyMine ? user.id : undefined,
     });
     if (seq !== seqRef.current) return;
     setLoadingList(false);
@@ -64,14 +75,15 @@ function LibraryContent() {
     } else {
       showToast(res.error, "danger");
     }
-  }, [user, debouncedQuery, subjectId, section, aiStatus, moduleNum, showToast]);
+  }, [user, debouncedQuery, subjectId, section, aiStatus, moduleNum, onlyMine, showToast]);
 
   useEffect(() => {
     loadNotes();
   }, [loadNotes]);
 
   const selectedSubject = subjects.find((s) => s.id === subjectId);
-  const hasFilters = !!(debouncedQuery || subjectId || section || aiStatus || moduleNum);
+  const editSubject = subjects.find((s) => s.id === editSubjectId);
+  const hasFilters = !!(debouncedQuery || subjectId || section || aiStatus || moduleNum || onlyMine);
 
   const handleReset = () => {
     setQuery("");
@@ -80,6 +92,41 @@ function LibraryContent() {
     setSection("");
     setAiStatus("");
     setModuleNum("");
+    setOnlyMine(false);
+  };
+
+  const openEditModal = (note: NoteContribution) => {
+    setEditTarget(note);
+    setEditTopic(note.topic);
+    setEditDescription(note.description || "");
+    setEditSubjectId(note.subjectId);
+    setEditModuleNumber(String(note.moduleNumber));
+    setEditSection(note.contributorSection);
+  };
+
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    if (editTopic.trim().length < 3) {
+      showToast("Topic title must be at least 3 characters.", "danger");
+      return;
+    }
+    setSavingEdit(true);
+    const res = await updateNote(editTarget.id, {
+      subjectId: editSubjectId,
+      moduleNumber: Number(editModuleNumber),
+      topic: editTopic.trim(),
+      section: editSection,
+      description: editDescription.trim(),
+    });
+    setSavingEdit(false);
+    if (res.ok) {
+      showToast("Note metadata updated in backend.", "success");
+      setEditTarget(null);
+      loadNotes();
+    } else {
+      showToast(res.error, "danger");
+    }
   };
 
   const confirmDelete = async () => {
@@ -212,6 +259,15 @@ function LibraryContent() {
               <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
                 {loadingList ? "Loading..." : `${notes.length} result${notes.length === 1 ? "" : "s"}`}
               </span>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 py-1 text-xs font-medium text-fg">
+                <input
+                  type="checkbox"
+                  checked={onlyMine}
+                  onChange={(e) => setOnlyMine(e.target.checked)}
+                  className="size-3.5 accent-primary"
+                />
+                <span>My Uploads Only</span>
+              </label>
             </div>
 
             <button
@@ -303,17 +359,27 @@ function LibraryContent() {
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {n.hasFileOnDisk && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const res = await downloadPdf(n.id, n.fileName);
-                              if (!res.ok) showToast(res.error || "Download failed.", "danger");
-                            }}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg hover:bg-sunken"
-                          >
-                            <Download className="size-3.5" aria-hidden="true" />
-                            Download PDF
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewNote(n)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg hover:bg-sunken"
+                            >
+                              <Eye className="size-3.5" aria-hidden="true" />
+                              Preview
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await downloadPdf(n.id, n.fileName);
+                                if (!res.ok) showToast(res.error || "Download failed.", "danger");
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg hover:bg-sunken"
+                            >
+                              <Download className="size-3.5" aria-hidden="true" />
+                              Download PDF
+                            </button>
+                          </>
                         )}
                         <Link
                           href={`/ai-desk?noteId=${encodeURIComponent(n.id)}`}
@@ -323,14 +389,24 @@ function LibraryContent() {
                           Open in AI Desk
                         </Link>
                         {isOwner && (
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(n)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger-soft px-3 py-1.5 font-medium text-danger hover:opacity-85"
-                          >
-                            <Trash2 className="size-3.5" aria-hidden="true" />
-                            Remove
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(n)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg hover:bg-sunken"
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(n)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger-soft px-3 py-1.5 font-medium text-danger hover:opacity-85"
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                              Remove
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -341,6 +417,126 @@ function LibraryContent() {
           </div>
         )}
       </PageEnter>
+
+      <PdfPreviewModal note={previewNote} onClose={() => setPreviewNote(null)} />
+
+      {editTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-note-title"
+          onClick={() => !savingEdit && setEditTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-xl border border-border bg-surface p-6 shadow-xl"
+          >
+            <h2 id="edit-note-title" className="font-display text-lg font-bold text-fg">
+              Edit Contributed Note
+            </h2>
+            <p className="mt-0.5 text-xs text-fg-muted">
+              Update metadata stored in the backend without re-uploading {editTarget.fileName}.
+            </p>
+            <form onSubmit={handleSaveEdit} className="mt-4 space-y-3.5">
+              <div>
+                <label htmlFor="edit-topic" className="mb-1 block text-xs font-bold text-fg">
+                  Topic Name
+                </label>
+                <input
+                  id="edit-topic"
+                  type="text"
+                  required
+                  value={editTopic}
+                  onChange={(e) => setEditTopic(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="edit-subject" className="mb-1 block text-xs font-bold text-fg">
+                    Subject
+                  </label>
+                  <SubjectSelect
+                    id="edit-subject"
+                    subjects={subjects}
+                    value={editSubjectId}
+                    onChange={(val) => {
+                      setEditSubjectId(val);
+                      const nextSub = subjects.find((s) => s.id === val);
+                      setEditModuleNumber(nextSub?.modules[0] ? String(nextSub.modules[0].number) : "");
+                    }}
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-module" className="mb-1 block text-xs font-bold text-fg">
+                    Module
+                  </label>
+                  <select
+                    id="edit-module"
+                    value={editModuleNumber}
+                    onChange={(e) => setEditModuleNumber(e.target.value)}
+                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                  >
+                    {editSubject?.modules.map((m) => (
+                      <option key={m.number} value={String(m.number)}>
+                        Module {m.number}: {m.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="edit-section" className="mb-1 block text-xs font-bold text-fg">
+                  Section
+                </label>
+                <select
+                  id="edit-section"
+                  value={editSection}
+                  onChange={(e) => setEditSection(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                >
+                  {SECTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="edit-desc" className="mb-1 block text-xs font-bold text-fg">
+                  Notes Summary / Context
+                </label>
+                <input
+                  id="edit-desc"
+                  type="text"
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={() => setEditTarget(null)}
+                  className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-sunken"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary hover:opacity-90 disabled:opacity-50"
+                >
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         open={!!deleteTarget}

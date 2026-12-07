@@ -207,6 +207,40 @@ def test_upload_search_download_ai_and_owner_delete(client, tmp_path: Path):
     dl = tc.get(f"/api/v1/notes/{note_id}/download", headers={"Authorization": f"Bearer {meera}"})
     assert dl.status_code == 200
     assert dl.content == pdf
+    assert "attachment" in dl.headers.get("content-disposition", "")
+
+    inline_dl = tc.get(f"/api/v1/notes/{note_id}/download?inline=true", headers={"Authorization": f"Bearer {meera}"})
+    assert inline_dl.status_code == 200
+    assert inline_dl.content == pdf
+    assert "inline" in inline_dl.headers.get("content-disposition", "")
+
+    # Owner can edit metadata; non-owner gets 403
+    assert (
+        tc.patch(
+            f"/api/v1/notes/{note_id}",
+            headers={"Authorization": f"Bearer {meera}"},
+            json={"topic": "Hijacked Topic"},
+        ).status_code
+        == 403
+    )
+    edited = tc.patch(
+        f"/api/v1/notes/{note_id}",
+        headers={"Authorization": f"Bearer {aarav}"},
+        json={"topic": "KVL & Nodal Analysis", "description": "Updated lecture summary"},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["note"]["topic"] == "KVL & Nodal Analysis"
+    assert edited.json()["note"]["description"] == "Updated lecture summary"
+
+    # Missing file returns standardized error envelope
+    missing_file = tc.post(
+        "/api/v1/notes",
+        headers={"Authorization": f"Bearer {aarav}"},
+        data={"subjectId": "bee", "moduleNumber": "2", "topic": "No PDF", "section": "CSE 2"},
+    )
+    assert missing_file.status_code == 400
+    assert missing_file.json()["ok"] is False
+    assert isinstance(missing_file.json()["error"], str) and missing_file.json()["error"]
 
     # AI analysis ignores any spoofed outcome field
     analyzed = tc.post(
