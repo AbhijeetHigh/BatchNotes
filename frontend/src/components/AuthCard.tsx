@@ -29,7 +29,7 @@ interface AuthCardProps {
 
 /** Firebase Email/Password and Google authentication panel with duplicate-ID rollback. */
 export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps) {
-  const { refreshProfile } = useAuth();
+  const { syncProfile, setAuthSyncPaused } = useAuth();
   const { showToast } = useToast();
 
   const [mode, setMode] = useState<AuthMode>("signin");
@@ -49,14 +49,19 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
     }
     setError("");
     setBusy(true);
+    setAuthSyncPaused(true);
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       await signInWithPopup(auth, provider);
-      await refreshProfile();
+      const syncRes = await syncProfile();
+      if (syncRes.error) {
+        setError(syncRes.error);
+      }
     } catch (err) {
       setError(firebaseErrorMessage(err));
     } finally {
+      setAuthSyncPaused(false);
       setBusy(false);
     }
   };
@@ -68,6 +73,16 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
       return;
     }
     setError("");
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes("@")) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+    if (password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
 
     if (mode === "register") {
       if (fullName.trim().length < 2) {
@@ -81,12 +96,16 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
     }
 
     setBusy(true);
+    setAuthSyncPaused(true);
     try {
       if (mode === "signin") {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
-        await refreshProfile();
+        await signInWithEmailAndPassword(auth, cleanEmail, password);
+        const syncRes = await syncProfile();
+        if (syncRes.error) {
+          setError(syncRes.error);
+        }
       } else {
-        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
         try {
           await updateProfile(cred.user, { displayName: fullName.trim() });
           const profileRes = await saveProfile({
@@ -97,7 +116,10 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
           if (!profileRes.ok) {
             throw new Error(profileRes.error);
           }
-          await refreshProfile();
+          const syncRes = await syncProfile();
+          if (syncRes.error) {
+            throw new Error(syncRes.error);
+          }
           showToast("Account created for BatchNotes.", "success");
         } catch (backendErr) {
           try {
@@ -105,6 +127,7 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
           } catch {
             await auth.signOut().catch(() => {});
           }
+          await syncProfile().catch(() => {});
           throw backendErr;
         }
       }
@@ -113,6 +136,7 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
         err instanceof Error && !("code" in err) ? err.message : firebaseErrorMessage(err),
       );
     } finally {
+      setAuthSyncPaused(false);
       setBusy(false);
     }
   };
@@ -171,7 +195,7 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
             >
               {active && (
                 <motion.span
-                  layoutId="authModePill"
+                  layoutId={`${id}-authModePill`}
                   transition={{ type: "spring", bounce: 0.2, visualDuration: 0.3 }}
                   className="absolute inset-0 rounded-lg bg-primary shadow-xs"
                   aria-hidden="true"
@@ -226,7 +250,7 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
         <span className="h-px flex-1 bg-border" />
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3.5">
+      <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
         <AnimatePresence initial={false} mode="popLayout">
           {mode === "register" && (
             <motion.div

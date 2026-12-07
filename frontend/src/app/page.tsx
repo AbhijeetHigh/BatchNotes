@@ -38,7 +38,7 @@ const ACCESS_GUARANTEES = [
 
 export default function LandingPage() {
   const router = useRouter();
-  const { firebaseUser, user, loading, needsProfileCompletion, backendError, refreshProfile } =
+  const { firebaseUser, user, loading, needsProfileCompletion, backendError, refreshProfile, signOut } =
     useAuth();
   const [dark, setDark] = useState(false);
   const [activeSectionIndex, setActiveSectionIndex] = useState<number | null>(0);
@@ -191,13 +191,22 @@ export default function LandingPage() {
           {firebaseUser && backendError && (
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-xs text-danger">
               <span>Authenticated session could not reach FastAPI: {backendError}</span>
-              <button
-                type="button"
-                onClick={() => refreshProfile()}
-                className="rounded-md bg-danger px-2.5 py-1 font-bold text-on-primary"
-              >
-                Retry
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => refreshProfile()}
+                  className="rounded-md bg-danger px-2.5 py-1 font-bold text-on-primary"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => signOut()}
+                  className="rounded-md border border-danger/40 bg-surface px-2.5 py-1 font-bold text-danger hover:bg-sunken"
+                >
+                  Sign Out
+                </button>
+              </div>
             </div>
           )}
 

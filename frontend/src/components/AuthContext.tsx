@@ -1,10 +1,15 @@
 "use client";
 
 import { onAuthStateChanged, signOut as fbSignOut, type User } from "firebase/auth";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchMe } from "@/lib/api";
 import { auth } from "@/lib/firebase";
 import { SECTIONS, type StudentProfile } from "@/lib/subjects";
+
+export interface ProfileSyncResult {
+  user: StudentProfile | null;
+  error: string | null;
+}
 
 interface AuthContextValue {
   firebaseUser: User | null;
@@ -13,6 +18,8 @@ interface AuthContextValue {
   needsProfileCompletion: boolean;
   backendError: string | null;
   refreshProfile: () => Promise<StudentProfile | null>;
+  syncProfile: () => Promise<ProfileSyncResult>;
+  setAuthSyncPaused: (paused: boolean) => void;
   signOut: () => Promise<void>;
 }
 
@@ -32,21 +39,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<StudentProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const syncPausedRef = useRef(false);
 
-  const loadProfile = useCallback(async (fbUser: User | null): Promise<StudentProfile | null> => {
+  const loadProfile = useCallback(async (fbUser: User | null): Promise<ProfileSyncResult> => {
     if (!fbUser) {
       setUser(null);
       setBackendError(null);
-      return null;
+      return { user: null, error: null };
     }
     const res = await fetchMe();
     if (res.ok) {
       setUser(res.user);
       setBackendError(null);
-      return res.user;
+      return { user: res.user, error: null };
     }
+    setUser(null);
     setBackendError(res.error);
-    return null;
+    return { user: null, error: res.error };
   }, []);
 
   useEffect(() => {
@@ -55,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (syncPausedRef.current) return;
       setFirebaseUser(fbUser);
       await loadProfile(fbUser);
       setLoading(false);
@@ -62,10 +72,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => unsub();
   }, [loadProfile]);
 
-  const refreshProfile = useCallback(async () => {
+  const setAuthSyncPaused = useCallback((paused: boolean) => {
+    syncPausedRef.current = paused;
+  }, []);
+
+  const syncProfile = useCallback(async (): Promise<ProfileSyncResult> => {
     const current = auth?.currentUser ?? firebaseUser;
-    return loadProfile(current);
+    setFirebaseUser(current ?? null);
+    return loadProfile(current ?? null);
   }, [firebaseUser, loadProfile]);
+
+  const refreshProfile = useCallback(async () => {
+    const res = await syncProfile();
+    return res.user;
+  }, [syncProfile]);
 
   const signOut = useCallback(async () => {
     if (auth) await fbSignOut(auth);
@@ -83,6 +103,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         needsProfileCompletion: !!user && isProfileIncomplete(user),
         backendError,
         refreshProfile,
+        syncProfile,
+        setAuthSyncPaused,
         signOut,
       }}
     >
