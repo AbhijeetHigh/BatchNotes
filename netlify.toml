@@ -1,10 +1,11 @@
 [build]
   base = "frontend"
   command = "npm run build"
-  publish = ".next"
+  publish = "out"
 
 [build.environment]
   NODE_VERSION = "20"
+  STATIC_EXPORT = "true"
 
 [[headers]]
   for = "/*"
