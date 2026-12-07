@@ -6,7 +6,7 @@ import {
   deleteUser,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
-  signInWithPopup,
+  signInWithRedirect,
   updateProfile,
 } from "firebase/auth";
 import { Loader2, LogIn, UserPlus } from "lucide-react";
@@ -53,7 +53,8 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
-      await signInWithPopup(auth, provider);
+      // Redirect is more reliable than popups, which browsers/extensions often block.
+      await signInWithRedirect(auth, provider);
       const syncRes = await syncProfile();
       if (syncRes.error) {
         setError(syncRes.error);
@@ -220,7 +221,7 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
       <button
         type="button"
         onClick={handleGoogleSignIn}
-        disabled={busy || Boolean(firebaseInitError)}
+        disabled={busy}
         className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-border bg-bg px-4 text-sm font-bold text-fg transition-colors hover:bg-sunken disabled:opacity-50"
       >
         <svg className="size-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -348,7 +349,7 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
 
         <button
           type="submit"
-          disabled={busy || Boolean(firebaseInitError)}
+          disabled={busy}
           className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary shadow-xs transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {busy && <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
