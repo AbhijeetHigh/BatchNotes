@@ -3,12 +3,15 @@ services:
     name: batchnotes
     runtime: docker
     plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /api/v1/health
+    autoDeploy: true
     envVars:
       - key: FIREBASE_PROJECT_ID
         value: batchnotes-c3d9f
       - key: CORS_ORIGINS
-        value: "*"
+        value: https://batch-notes.vercel.app
       - key: GEMINI_API_KEY
         sync: false
       - key: OPENAI_API_KEY
