@@ -111,12 +111,35 @@ def create_app(
             "updatedAt": "",
         }
 
+    @app.get("/")
+    async def root() -> dict:
+        """Friendly root response so opening the Render service URL is not a 404."""
+        return {
+            "ok": True,
+            "service": "BatchNotes API",
+            "message": "The BatchNotes backend is running.",
+            "health": "/api/v1/health",
+            "docs": "/docs",
+        }
+
     @app.get("/api/v1/health")
     async def health() -> dict:
+        """Render health check; verify both the API process and SQLite availability."""
+        try:
+            with db.connect() as conn:
+                conn.execute("SELECT 1").fetchone()
+            cfg.data_dir.mkdir(parents=True, exist_ok=True)
+            cfg.uploads_dir.mkdir(parents=True, exist_ok=True)
+        except Exception:
+            return JSONResponse(
+                status_code=503,
+                content={"ok": False, "service": "batchnotes-fastapi-backend", "error": "Backend storage is unavailable."},
+            )
         return {
             "ok": True,
             "service": "batchnotes-fastapi-backend",
             "liveAiConfigured": cfg.has_live_ai_key,
+            "storageReady": True,
         }
 
     @app.get("/api/v1/subjects")
