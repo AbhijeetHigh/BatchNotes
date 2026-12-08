@@ -1,24 +1,31 @@
 import type { Metadata } from "next";
-import { Figtree, JetBrains_Mono, Rethink_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import { AuthProvider } from "@/components/AuthContext";
 import { MotionRoot } from "@/components/MotionRoot";
 import { ToastProvider } from "@/components/ToastProvider";
 import "./globals.css";
 
-const rethinkSans = Rethink_Sans({
-  subsets: ["latin"],
+// Fonts are self-hosted (latin subset, variable weights) so the build never
+// depends on reaching the Google Fonts API.
+const rethinkSans = localFont({
+  src: "./fonts/RethinkSans-Variable.woff2",
+  weight: "400 800",
+  display: "swap",
   variable: "--font-rethink",
 });
 
-const figtree = Figtree({
-  subsets: ["latin"],
+const figtree = localFont({
+  src: "./fonts/Figtree-Variable.woff2",
+  weight: "300 900",
+  display: "swap",
   variable: "--font-figtree",
 });
 
-const jetbrains = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const jetbrains = localFont({
+  src: "./fonts/JetBrainsMono-Variable.woff2",
+  weight: "100 800",
+  display: "swap",
   variable: "--font-jetbrains",
 });
 

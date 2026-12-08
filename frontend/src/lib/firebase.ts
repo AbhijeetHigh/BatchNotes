@@ -3,8 +3,11 @@ import { getAuth, type Auth } from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "",
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "",
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "",
+  // Keep the client project aligned with the backend's documented default.
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "batchnotes-c3d9f",
+  authDomain:
+    process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN ||
+    `${process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "batchnotes-c3d9f"}.firebaseapp.com`,
   storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || "",
   messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || "",
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || "",
@@ -15,8 +18,8 @@ let auth: Auth | null = null;
 let firebaseInitError = "";
 
 if (typeof window !== "undefined") {
-  if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
-    firebaseInitError = "Firebase environment variables are missing. Configure frontend/.env.local.";
+  if (!firebaseConfig.apiKey) {
+    firebaseInitError = "Firebase Web API key is missing. Add NEXT_PUBLIC_FIREBASE_API_KEY to your Netlify environment variables and redeploy.";
   } else {
     app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
     auth = getAuth(app);
