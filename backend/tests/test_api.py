@@ -72,7 +72,13 @@ def client(tmp_path: Path, rsa_keys) -> tuple[TestClient, object]:
 
 def test_public_endpoints(client):
     tc, _ = client
+    root = tc.get("/")
+    assert root.status_code == 200
+    assert root.json()["ok"] is True
+    assert root.json()["health"] == "/api/v1/health"
+
     h = tc.get("/api/v1/health")
+    assert h.json()["storageReady"] is True
     assert h.status_code == 200
     assert h.json()["ok"] is True
 
