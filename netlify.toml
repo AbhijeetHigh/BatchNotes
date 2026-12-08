@@ -15,7 +15,7 @@
     X-Frame-Options = "SAMEORIGIN"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
 
-# shortcut: proxies /api/v1/* to the default Render hostname; update URL if your Render service name differs
+# Netlify proxies browser API requests to the Render service.
 [[redirects]]
   from = "/api/v1/*"
   to = "https://batchnotes.onrender.com/api/v1/:splat"
