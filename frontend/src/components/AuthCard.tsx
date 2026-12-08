@@ -208,12 +208,12 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
         })}
       </div>
 
-      {error && (
+      {(error || firebaseInitError) && (
         <div
           role="alert"
           className="mb-4 rounded-xl border border-danger/40 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger"
         >
-          {error}
+          {error || firebaseInitError}
         </div>
       )}
 
