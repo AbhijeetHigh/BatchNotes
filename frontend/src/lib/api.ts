@@ -14,8 +14,8 @@ export type ApiResponse<T> =
   | ({ ok: true; status: number } & T)
   | { ok: false; status: number; error: string };
 
-async function getIdToken(forceRefresh = false): Promise<string> {
-  const user = auth?.currentUser;
+async function getIdToken(forceRefresh = false, explicitUser?: import("firebase/auth").User | null): Promise<string> {
+  const user = explicitUser ?? auth?.currentUser;
   if (!user) return "";
   try {
     return await user.getIdToken(forceRefresh);
@@ -27,12 +27,13 @@ async function getIdToken(forceRefresh = false): Promise<string> {
 export async function apiRequest<T extends Record<string, unknown>>(
   path: string,
   options: RequestInit = {},
+  authenticatedUser?: import("firebase/auth").User | null,
 ): Promise<ApiResponse<T>> {
   const url = `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const headers = new Headers(options.headers);
-    const token = await getIdToken(attempt === 1);
+    const token = await getIdToken(attempt === 1, authenticatedUser);
     if (token) headers.set("Authorization", `Bearer ${token}`);
     if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
@@ -80,8 +81,8 @@ export async function fetchSubjects(): Promise<Subject[]> {
   return MAKAUT_2026_FALLBACK;
 }
 
-export async function fetchMe() {
-  return apiRequest<{ user: StudentProfile; needsProfileCompletion: boolean }>("/auth/me");
+export async function fetchMe(user?: import("firebase/auth").User | null) {
+  return apiRequest<{ user: StudentProfile; needsProfileCompletion: boolean }>("/auth/me", {}, user);
 }
 
 export async function saveProfile(payload: { fullName: string; studentId: string; section: string }) {
