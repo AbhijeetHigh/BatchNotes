@@ -37,10 +37,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={t.id}
             role="status"
             className={cn(
-              "flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm shadow-lg animate-[rise-in_180ms_var(--ease-hairline)_both]",
-              t.variant === "success" && "border-success/40 bg-success text-white",
-              t.variant === "warning" && "border-warning/40 bg-warning text-white",
-              t.variant === "danger" && "border-danger/40 bg-danger text-white",
+              "flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm shadow-lg animate-[rise-in_180ms_var(--ease-out)_both]",
+              t.variant === "success" && "border-success/40 bg-success text-on-success",
+              t.variant === "warning" && "border-warning/40 bg-warning text-on-warning",
+              t.variant === "danger" && "border-danger/40 bg-danger text-on-danger",
               t.variant === "info" && "border-border bg-primary text-on-primary",
             )}
           >

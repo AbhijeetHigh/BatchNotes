@@ -2,6 +2,40 @@ export function cn(...inputs: Array<string | false | null | undefined>): string 
   return inputs.filter(Boolean).join(" ");
 }
 
+/** Semantic token helper encoding MAKAUT course categories without hardcoding hex colors. */
+export function categoryToneClasses(category?: string): {
+  badge: string;
+  dot: string;
+  cardHover: string;
+} {
+  if (category === "Practical / Lab") {
+    return {
+      badge: "border-teal/25 bg-teal-soft text-teal",
+      dot: "bg-teal",
+      cardHover: "hover:border-teal/45",
+    };
+  }
+  if (category === "Mandatory (Non-Credit)") {
+    return {
+      badge: "border-accent/25 bg-accent-soft text-accent",
+      dot: "bg-accent",
+      cardHover: "hover:border-accent/45",
+    };
+  }
+  if (category === "Sessional") {
+    return {
+      badge: "border-indigo/25 bg-indigo-soft text-indigo",
+      dot: "bg-indigo",
+      cardHover: "hover:border-indigo/45",
+    };
+  }
+  return {
+    badge: "border-primary/25 bg-primary-soft text-primary",
+    dot: "bg-primary",
+    cardHover: "hover:border-primary/45",
+  };
+}
+
 export function formatDate(iso?: string): string {
   if (!iso) return "—";
   const d = new Date(iso);

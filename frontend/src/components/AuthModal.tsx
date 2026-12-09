@@ -41,7 +41,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: "spring", bounce: 0.18, visualDuration: 0.28 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative max-h-[90svh] w-full max-w-md overflow-y-auto rounded-2xl border border-border-strong bg-surface p-6 shadow-md sm:p-7"
+            className="relative max-h-[90svh] w-full max-w-md overflow-y-auto rounded-2xl border border-border-strong bg-raised p-6 shadow-xl sm:p-7"
           >
             <button
               type="button"

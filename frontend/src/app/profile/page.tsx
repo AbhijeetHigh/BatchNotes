@@ -123,7 +123,7 @@ export default function ProfilePage() {
                 <h2 className="font-display text-xl font-bold text-fg">Student Details</h2>
                 <p className="text-xs text-fg-muted">Updates verify Student ID uniqueness server-side.</p>
               </div>
-              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
+              <span className="rounded-full border border-primary/20 bg-primary-soft px-2.5 py-0.5 text-xs font-bold text-primary">
                 {user?.provider === "google" ? "Google Account" : "Email & Password"}
               </span>
             </div>

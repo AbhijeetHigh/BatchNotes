@@ -69,11 +69,11 @@ export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
       aria-modal="true"
       aria-labelledby="pdf-preview-title"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-3 backdrop-blur-[2px] sm:p-6"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border-strong bg-surface shadow-2xl"
+        className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border-strong bg-raised shadow-2xl"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
           <div className="min-w-0 flex-1">

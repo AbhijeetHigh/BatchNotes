@@ -120,14 +120,14 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   if (!user || needsProfileCompletion) return null;
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-surface p-3.5">
+    <div className="flex h-full flex-col bg-chrome p-3.5">
       <Link href="/dashboard" className="mb-5 flex items-center gap-3 px-2 py-1.5">
-        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-primary font-display text-sm font-bold text-on-primary">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary font-display text-sm font-bold text-on-primary shadow-xs">
           BN
         </span>
         <div className="min-w-0">
           <p className="font-display text-base font-bold leading-none text-fg">BatchNotes</p>
-          <p className="mt-1 truncate text-[11px] text-fg-subtle">CSE 1 to 5 Academic Hub</p>
+          <p className="mt-1 truncate text-xs text-fg-subtle">CSE 1 to 5 Academic Hub</p>
         </div>
       </Link>
 
@@ -151,8 +151,8 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
                     {active && (
                       <motion.span
                         layoutId="appShellActiveNav"
-                        transition={{ type: "spring", bounce: 0.2, visualDuration: 0.28 }}
-                        className="absolute inset-0 rounded-lg bg-primary/10"
+                        transition={{ type: "spring", bounce: 0.18, visualDuration: 0.24 }}
+                        className="absolute inset-0 rounded-lg bg-primary-soft ring-1 ring-primary/15"
                         aria-hidden="true"
                       />
                     )}
@@ -167,13 +167,13 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
       </nav>
 
       <div className="mt-4 space-y-2.5 border-t border-border pt-3.5">
-        <div className="flex items-center gap-2.5 rounded-lg bg-bg px-2.5 py-2">
-          <div className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 font-mono text-xs font-bold text-primary">
+        <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-2.5 py-2 shadow-xs">
+          <div className="grid size-8 shrink-0 place-items-center rounded-full bg-primary-soft font-mono text-xs font-bold text-primary">
             {initials(user.fullName)}
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-bold text-fg">{user.fullName}</p>
-            <p className="truncate font-mono text-[11px] text-fg-subtle">
+            <p className="truncate font-mono text-xs text-fg-subtle">
               {user.section}, {user.studentId}
             </p>
           </div>
@@ -181,7 +181,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
         <button
           type="button"
           onClick={() => signOut()}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted transition-colors hover:bg-sunken hover:text-fg"
+          className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted transition-colors hover:bg-sunken hover:text-fg"
         >
           <LogOut className="size-3.5" aria-hidden="true" />
           Sign Out
@@ -193,7 +193,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   return (
     <div className="flex min-h-screen bg-bg text-fg">
       {sidebarOpen && (
-        <aside className="hidden w-64 shrink-0 border-r border-border bg-surface md:block">
+        <aside className="hidden w-64 shrink-0 border-r border-border bg-chrome md:block">
           <div className="sticky top-0 h-screen w-64">{sidebarContent}</div>
         </aside>
       )}
@@ -212,8 +212,8 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
               initial={{ x: -260 }}
               animate={{ x: 0 }}
               exit={{ x: -260 }}
-              transition={{ duration: 0.2, ease: "easeOut" }}
-              className="relative z-10 h-full w-64 border-r border-border bg-surface shadow-md"
+              transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+              className="relative z-10 h-full w-64 border-r border-border bg-chrome shadow-lg"
             >
               <button
                 type="button"
@@ -230,7 +230,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
       </AnimatePresence>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-surface/90 px-4 backdrop-blur-sm md:px-6">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-chrome/90 px-4 backdrop-blur-md md:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -261,7 +261,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
 
           <div className="flex items-center gap-2">
             <CommandPalette />
-            <span className="hidden rounded-full border border-border bg-sunken px-2.5 py-0.5 font-mono text-xs font-medium text-primary lg:inline-block">
+            <span className="hidden rounded-full border border-primary/20 bg-primary-soft px-2.5 py-0.5 font-mono text-xs font-semibold text-primary lg:inline-block">
               {user.section}
             </span>
             <button

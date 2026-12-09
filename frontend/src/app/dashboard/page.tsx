@@ -9,8 +9,10 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { CoverageBarList, PageEnter, StatTile } from "@/components/WorkspaceMotion";
 import { fetchNotes, fetchStats, fetchSubjects } from "@/lib/api";
-import { SECTIONS, type NoteContribution, type NoteStats, type Subject } from "@/lib/subjects";
-import { formatDate } from "@/lib/utils";
+import { AI_STATUSES, SECTIONS, type NoteContribution, type NoteStats, type Subject } from "@/lib/subjects";
+import { categoryToneClasses, cn, formatDate } from "@/lib/utils";
+
+const SECTION_BAR_TONES = ["primary", "teal", "indigo", "accent", "success"] as const;
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -31,7 +33,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell title="Overview Dashboard">
-      <PageEnter className="space-y-6">
+      <PageEnter className="space-y-7">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
           <div>
             <AnimatedHeadline
@@ -41,21 +43,22 @@ export default function DashboardPage() {
               className="font-display text-3xl font-bold text-fg"
             />
             <p className="mt-1 text-sm text-fg-muted">
-              Section {user?.section}, Student ID{" "}
-              <span className="font-mono font-medium text-fg">{user?.studentId}</span> (MAKAUT
-              First-Year Hub)
+              Section{" "}
+              <span className="font-semibold text-primary">{user?.section}</span> · Student ID{" "}
+              <span className="font-mono font-medium text-fg">{user?.studentId}</span> · MAKAUT
+              First-Year Hub
             </p>
           </div>
-          <div className="flex gap-2.5">
+          <div className="flex flex-wrap gap-2.5">
             <Link
               href="/library"
-              className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-fg transition-colors hover:bg-sunken"
+              className="rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-fg shadow-xs transition-colors hover:bg-sunken"
             >
               Browse Library
             </Link>
             <Link
               href="/contribute"
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary transition-opacity hover:opacity-90"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary shadow-xs transition-opacity hover:opacity-90"
             >
               Contribute PDF Notes
             </Link>
@@ -82,22 +85,22 @@ export default function DashboardPage() {
             value={stats?.verifiedCount ?? 0}
             meta={`${stats?.correctionCount ?? 0} correction(s) suggested`}
             icon={CheckCircle2}
-            tone="success"
+            tone="teal"
           />
           <StatTile
             label="Courses & Sections"
             value={`${stats?.subjectCount ?? subjects.length} / ${stats?.sectionCount ?? 5}`}
             meta="CSE 1 through CSE 5"
             icon={Layers}
-            tone="primary"
+            tone="indigo"
           />
         </section>
 
-        <section className="rounded-xl border border-border bg-surface p-5 shadow-xs">
-          <div className="mb-4 flex items-center justify-between gap-3">
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-xl font-bold text-fg">Core Theory Courses (MAKAUT 2026)</h2>
-              <p className="text-xs text-fg-muted">
+              <p className="mt-0.5 text-xs text-fg-muted">
                 Select a theory course or explore all {subjects.length} Theory, Lab, Mandatory, and Sessional subjects.
               </p>
             </div>
@@ -108,26 +111,37 @@ export default function DashboardPage() {
           <div className="grid gap-4 md:grid-cols-2">
             {theorySubjects.map((sub) => {
               const count = stats?.bySubject?.[sub.id] ?? 0;
+              const tone = categoryToneClasses(sub.category);
               return (
                 <div
                   key={sub.id}
-                  className="flex flex-col justify-between rounded-xl border border-border bg-bg p-4 transition-colors hover:border-primary/50"
+                  className={cn(
+                    "flex flex-col justify-between rounded-xl border border-border bg-surface p-5 shadow-xs transition-[border-color,box-shadow] duration-150",
+                    tone.cardHover,
+                  )}
                 >
                   <div>
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <span className={cn("rounded-md border px-2 py-0.5 font-mono text-xs font-bold", tone.badge)}>
                         {sub.code}
                       </span>
-                      <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
+                      <span
+                        className={cn(
+                          "rounded-full border px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums",
+                          count > 0
+                            ? "border-teal/25 bg-teal-soft text-teal"
+                            : "border-border bg-sunken text-fg-subtle",
+                        )}
+                      >
                         {count} note{count === 1 ? "" : "s"}
                       </span>
                     </div>
                     <h3 className="font-display text-lg font-bold text-fg">{sub.name}</h3>
                     <p className="mt-1 text-xs leading-relaxed text-fg-muted">{sub.description}</p>
                   </div>
-                  <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs">
-                    <span className="inline-flex items-center gap-1 text-fg-subtle">
-                      <BookOpen className="size-3.5" aria-hidden="true" />
+                  <div className="mt-4 flex items-center justify-between border-t border-border/80 pt-3 text-xs">
+                    <span className="inline-flex items-center gap-1.5 text-fg-subtle">
+                      <BookOpen className="size-3.5 text-primary/70" aria-hidden="true" />
                       {sub.modules.length} syllabus modules
                     </span>
                     <Link href={`/subjects?subject=${encodeURIComponent(sub.id)}`} className="font-bold text-primary hover:underline">
@@ -141,8 +155,8 @@ export default function DashboardPage() {
         </section>
 
         <section className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-xl border border-border bg-surface p-5 shadow-xs">
-            <div className="mb-4 flex items-center justify-between">
+          <div className="rounded-xl border border-border bg-surface shadow-xs">
+            <div className="flex items-center justify-between border-b border-border px-5 py-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-fg">Recent Contributions</h2>
                 <p className="text-xs text-fg-muted">Latest verified and pending PDFs across CSE 1–5.</p>
@@ -152,34 +166,35 @@ export default function DashboardPage() {
               </Link>
             </div>
             {recent.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border-strong bg-bg p-8 text-center">
+              <div className="m-5 rounded-xl border border-dashed border-border-strong bg-sunken/45 p-8 text-center">
                 <p className="font-display text-base font-bold text-fg">No notes uploaded yet</p>
                 <p className="mt-1 text-xs text-fg-muted">Upload your first lecture PDF to start the batch archive.</p>
                 <Link
                   href="/contribute"
-                  className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary"
+                  className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary shadow-xs"
                 >
                   Contribute First Note
                 </Link>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="divide-y divide-border">
                 {recent.map((n) => (
-                  <div key={n.id} className="rounded-lg border border-border bg-bg p-3.5">
+                  <div key={n.id} className="px-5 py-3.5 transition-colors hover:bg-chrome/45">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-bold text-fg">{n.topic}</p>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-fg">{n.topic}</p>
                         <p className="mt-0.5 text-xs text-fg-muted">
-                          {n.subjectName}, Module {n.moduleNumber}, {n.contributorSection}
+                          <span className="font-mono font-medium text-primary">{n.subjectCode}</span> · Mod{" "}
+                          {n.moduleNumber} · {n.contributorSection}
                         </p>
                       </div>
                       <StatusBadge status={n.aiStatus} />
                     </div>
-                    <div className="mt-2.5 flex items-center justify-between text-xs text-fg-subtle">
+                    <div className="mt-2 flex items-center justify-between text-xs text-fg-subtle">
                       <span>
                         By {n.contributorName} ({formatDate(n.createdAt)})
                       </span>
-                      <Link href={`/ai-desk?noteId=${encodeURIComponent(n.id)}`} className="font-bold text-primary hover:underline">
+                      <Link href={`/ai-desk?noteId=${encodeURIComponent(n.id)}`} className="font-bold text-indigo hover:underline">
                         Inspect in AI Desk
                       </Link>
                     </div>
@@ -195,35 +210,44 @@ export default function DashboardPage() {
                 <h2 className="font-display text-xl font-bold text-fg">Section Coverage</h2>
                 <p className="text-xs text-fg-muted">Contributions across CSE 1 through CSE 5.</p>
               </div>
-              <Link href="/ai-desk" className="text-xs font-bold text-primary hover:underline">
+              <Link href="/ai-desk" className="text-xs font-bold text-indigo hover:underline">
                 AI Study Desk
               </Link>
             </div>
 
             <CoverageBarList
-              items={SECTIONS.map((sec) => ({
+              items={SECTIONS.map((sec, idx) => ({
                 label: sec,
                 count: stats?.bySection?.[sec] ?? 0,
-                tone: "primary",
+                tone: SECTION_BAR_TONES[idx % SECTION_BAR_TONES.length],
               }))}
             />
 
             <div className="mt-5 grid grid-cols-2 gap-2.5 border-t border-border pt-4 text-xs sm:grid-cols-4">
               <Link
-                href="/library?section=CSE+1"
-                className="rounded-lg bg-bg px-3 py-2 text-fg-muted transition-colors hover:bg-sunken hover:text-fg"
+                href={`/library?aiStatus=${encodeURIComponent(AI_STATUSES.PENDING)}`}
+                className="rounded-lg border border-info/20 bg-info-soft px-3 py-2 text-info transition-opacity hover:opacity-85"
               >
-                Pending: <strong className="tabular-nums text-fg">{stats?.pendingCount ?? 0}</strong>
+                Pending: <strong className="font-mono tabular-nums">{stats?.pendingCount ?? 0}</strong>
               </Link>
-              <div className="rounded-lg bg-bg px-3 py-2 text-fg-muted">
-                Verified: <strong className="tabular-nums text-success">{stats?.verifiedCount ?? 0}</strong>
-              </div>
-              <div className="rounded-lg bg-bg px-3 py-2 text-fg-muted">
-                Corrections: <strong className="tabular-nums text-warning">{stats?.correctionCount ?? 0}</strong>
-              </div>
-              <div className="rounded-lg bg-bg px-3 py-2 text-fg-muted">
-                Review: <strong className="tabular-nums text-danger">{stats?.reviewCount ?? 0}</strong>
-              </div>
+              <Link
+                href={`/library?aiStatus=${encodeURIComponent(AI_STATUSES.VERIFIED)}`}
+                className="rounded-lg border border-success/20 bg-success-soft px-3 py-2 text-success transition-opacity hover:opacity-85"
+              >
+                Verified: <strong className="font-mono tabular-nums">{stats?.verifiedCount ?? 0}</strong>
+              </Link>
+              <Link
+                href={`/library?aiStatus=${encodeURIComponent(AI_STATUSES.CORRECTION_SUGGESTED)}`}
+                className="rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-warning transition-opacity hover:opacity-85"
+              >
+                Corrections: <strong className="font-mono tabular-nums">{stats?.correctionCount ?? 0}</strong>
+              </Link>
+              <Link
+                href={`/library?aiStatus=${encodeURIComponent(AI_STATUSES.NEEDS_REVIEW)}`}
+                className="rounded-lg border border-danger/20 bg-danger-soft px-3 py-2 text-danger transition-opacity hover:opacity-85"
+              >
+                Review: <strong className="font-mono tabular-nums">{stats?.reviewCount ?? 0}</strong>
+              </Link>
             </div>
           </div>
         </section>

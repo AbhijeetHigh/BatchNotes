@@ -41,9 +41,9 @@ export function ConfirmDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-4 backdrop-blur-[2px]"
     >
-      <div className="w-full max-w-md rounded-xl border border-border bg-surface p-6 shadow-xl">
+      <div className="w-full max-w-md rounded-2xl border border-border-strong bg-raised p-6 shadow-xl">
         <div className="flex items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-danger-soft text-danger">
             <AlertTriangle className="size-5" aria-hidden="true" />
@@ -69,7 +69,7 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={onConfirm}
-            className="rounded-lg bg-danger px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+            className="rounded-lg bg-danger px-4 py-2 text-sm font-bold text-on-danger hover:opacity-90 disabled:opacity-50"
           >
             {busy ? "Removing..." : confirmLabel}
           </button>

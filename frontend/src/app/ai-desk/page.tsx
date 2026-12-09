@@ -218,17 +218,17 @@ function AiDeskContent() {
               </div>
 
               {selectedNote && (
-                <div className="rounded-xl border border-border bg-bg p-5">
+                <div className="rounded-xl border border-border bg-chrome/45 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="mb-1.5 flex flex-wrap gap-2">
-                        <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+                        <span className="rounded-md border border-primary/20 bg-primary-soft px-2 py-0.5 font-mono text-xs font-bold text-primary">
                           {selectedNote.subjectCode}
                         </span>
-                        <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
+                        <span className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium text-fg-muted">
                           Module {selectedNote.moduleNumber}: {selectedNote.moduleTitle}
                         </span>
-                        <span className="rounded-full bg-sunken px-2.5 py-0.5 font-mono text-xs font-medium text-fg-muted">
+                        <span className="rounded-full border border-teal/20 bg-teal-soft px-2.5 py-0.5 font-mono text-xs font-medium text-teal">
                           {selectedNote.contributorSection}
                         </span>
                       </div>
@@ -291,10 +291,10 @@ function AiDeskContent() {
                         )}
                       </div>
 
-                      <div className="flex flex-col justify-between rounded-xl border border-border bg-surface p-4">
+                      <div className="flex flex-col justify-between rounded-xl border border-indigo/25 bg-surface p-4 shadow-xs">
                         <div>
                           <div className="mb-2 flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-fg">
+                            <span className="text-xs font-bold text-indigo">
                               AI Verification &amp; Rectified Output
                             </span>
                             <StatusBadge status={selectedNote.aiStatus} />
@@ -358,7 +358,7 @@ function AiDeskContent() {
           <div className="mt-4 overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-border bg-bg text-fg-subtle">
+                <tr className="border-b border-border bg-chrome text-fg-subtle">
                   <th className="px-3 py-2.5 font-bold">Subject</th>
                   <th className="px-3 py-2.5 font-bold">Module / Unit</th>
                   <th className="px-3 py-2.5 font-bold">Submissions</th>
@@ -375,7 +375,7 @@ function AiDeskContent() {
                     return (
                       <tr key={key} className="border-b border-border/60">
                         <td className="px-3 py-2.5">
-                          <span className="mr-1.5 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-bold text-primary">
+                          <span className="mr-1.5 rounded-md border border-primary/20 bg-primary-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-primary">
                             {sub.code}
                           </span>
                           <span className="font-medium text-fg">{sub.shortName}</span>
@@ -410,7 +410,7 @@ function AiDeskContent() {
                   Module Synthesis ({synthOutput.subjectName}, Module {synthOutput.moduleNumber})
                 </strong>
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-info-soft px-2.5 py-0.5 font-mono text-xs text-info">
+                  <span className="rounded-full border border-indigo/25 bg-indigo-soft px-2.5 py-0.5 font-mono text-xs font-medium text-indigo">
                     {synthOutput.mode}
                   </span>
                   <button

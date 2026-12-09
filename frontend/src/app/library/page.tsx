@@ -28,7 +28,7 @@ function LibraryContent() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [subjectId, setSubjectId] = useState(searchParams.get("subject") || "");
   const [section, setSection] = useState(searchParams.get("section") || "");
-  const [aiStatus, setAiStatus] = useState("");
+  const [aiStatus, setAiStatus] = useState(searchParams.get("aiStatus") || "");
   const [moduleNum, setModuleNum] = useState(searchParams.get("module") || "");
   const [onlyMine, setOnlyMine] = useState(searchParams.get("mine") === "1");
 
@@ -325,13 +325,13 @@ function LibraryContent() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="mb-1.5 flex flex-wrap items-center gap-2">
-                          <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+                          <span className="rounded-md border border-primary/20 bg-primary-soft px-2 py-0.5 font-mono text-xs font-bold text-primary">
                             {n.subjectCode}
                           </span>
-                          <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
+                          <span className="rounded-full border border-border bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
                             Module {n.moduleNumber}
                           </span>
-                          <span className="rounded-full bg-sunken px-2.5 py-0.5 font-mono text-xs font-medium text-fg-muted">
+                          <span className="rounded-full border border-teal/20 bg-teal-soft px-2.5 py-0.5 font-mono text-xs font-medium text-teal">
                             {n.contributorSection}
                           </span>
                         </div>
@@ -346,8 +346,8 @@ function LibraryContent() {
                     {n.description && <p className="mt-3 text-sm text-fg-muted">{n.description}</p>}
 
                     {n.aiReview?.summary && (
-                      <div className="mt-3 rounded-lg border border-info/25 bg-info-soft px-3.5 py-2.5 text-xs text-info">
-                        <strong>AI Analysis:</strong> {n.aiReview.summary}
+                      <div className="mt-3 rounded-lg border border-indigo/25 bg-indigo-soft px-3.5 py-2.5 text-xs text-fg">
+                        <strong className="text-indigo">AI Analysis:</strong> {n.aiReview.summary}
                       </div>
                     )}
 
@@ -383,7 +383,7 @@ function LibraryContent() {
                         )}
                         <Link
                           href={`/ai-desk?noteId=${encodeURIComponent(n.id)}`}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg hover:bg-sunken"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo/25 bg-indigo-soft px-3 py-1.5 font-semibold text-indigo transition-opacity hover:opacity-90"
                         >
                           <Sparkles className="size-3.5" aria-hidden="true" />
                           Open in AI Desk
@@ -426,11 +426,11 @@ function LibraryContent() {
           aria-modal="true"
           aria-labelledby="edit-note-title"
           onClick={() => !savingEdit && setEditTarget(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-4 backdrop-blur-[2px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-xl border border-border bg-surface p-6 shadow-xl"
+            className="w-full max-w-lg rounded-2xl border border-border-strong bg-raised p-6 shadow-xl"
           >
             <h2 id="edit-note-title" className="font-display text-lg font-bold text-fg">
               Edit Contributed Note

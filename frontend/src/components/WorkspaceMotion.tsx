@@ -25,23 +25,28 @@ interface StatTileProps {
   value: string | number;
   meta: string;
   icon: LucideIcon;
-  tone?: "primary" | "accent" | "success" | "neutral";
+  tone?: "primary" | "accent" | "success" | "teal" | "indigo" | "neutral";
 }
 
-/** Crisp KPI stat tile with tabular figures and restrained surface contrast. */
+/** Crisp KPI stat tile with balanced tonal indicator and tabular figures. */
 export function StatTile({ label, value, meta, icon: Icon, tone = "primary" }: StatTileProps) {
-  const iconTone =
+  const toneStyles =
     tone === "accent"
-      ? "text-accent bg-accent-soft"
+      ? { icon: "bg-accent-soft text-accent border-accent/20", strip: "bg-accent" }
       : tone === "success"
-        ? "text-success bg-success-soft"
-        : "text-primary bg-primary/10";
+        ? { icon: "bg-success-soft text-success border-success/20", strip: "bg-success" }
+        : tone === "teal"
+          ? { icon: "bg-teal-soft text-teal border-teal/20", strip: "bg-teal" }
+          : tone === "indigo"
+            ? { icon: "bg-indigo-soft text-indigo border-indigo/20", strip: "bg-indigo" }
+            : { icon: "bg-primary-soft text-primary border-primary/20", strip: "bg-primary" };
 
   return (
-    <div className="rounded-xl border border-border bg-surface p-5 shadow-xs">
+    <div className="relative overflow-hidden rounded-xl border border-border bg-surface p-5 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-border-strong">
+      <span className={cn("absolute inset-x-0 top-0 h-0.5", toneStyles.strip)} aria-hidden="true" />
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-fg-muted">{label}</span>
-        <span className={cn("grid size-8 place-items-center rounded-lg", iconTone)}>
+        <span className={cn("grid size-9 place-items-center rounded-lg border", toneStyles.icon)}>
           <Icon className="size-4" aria-hidden="true" />
         </span>
       </div>
@@ -56,7 +61,7 @@ export function StatTile({ label, value, meta, icon: Icon, tone = "primary" }: S
 interface BarItem {
   label: string;
   count: number;
-  tone?: "primary" | "accent" | "success" | "danger";
+  tone?: "primary" | "accent" | "success" | "teal" | "indigo" | "danger";
 }
 
 /** Animated horizontal progress distribution using GPU transform scaleX. */
@@ -72,9 +77,13 @@ export function CoverageBarList({ items }: { items: BarItem[] }) {
             ? "bg-accent"
             : item.tone === "success"
               ? "bg-success"
-              : item.tone === "danger"
-                ? "bg-danger"
-                : "bg-primary";
+              : item.tone === "teal"
+                ? "bg-teal"
+                : item.tone === "indigo"
+                  ? "bg-indigo"
+                  : item.tone === "danger"
+                    ? "bg-danger"
+                    : "bg-primary";
 
         return (
           <div key={item.label} className="space-y-1">
@@ -124,7 +133,7 @@ export function AnimatedCategoryTabs<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="inline-flex flex-wrap gap-1 rounded-xl border border-border bg-surface p-1"
+      className="inline-flex flex-wrap gap-1 rounded-xl border border-border bg-sunken p-1"
     >
       {options.map((opt) => {
         const active = value === opt.value;

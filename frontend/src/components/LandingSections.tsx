@@ -4,6 +4,7 @@ import {
   AnimatePresence,
   motion,
   useMotionValue,
+  useReducedMotion,
   useSpring,
 } from "motion/react";
 import {
@@ -24,7 +25,7 @@ import {
   type AiStatus,
   type Subject,
 } from "@/lib/subjects";
-import { cn } from "@/lib/utils";
+import { categoryToneClasses, cn } from "@/lib/utils";
 
 type SubjectCategory = "Theory" | "Practical / Lab" | "Mandatory (Non-Credit)" | "Sessional";
 
@@ -119,12 +120,14 @@ function TiltSurface({
   children: ReactNode;
   className?: string;
 }) {
+  const prefersReduced = useReducedMotion();
   const rawRx = useMotionValue(0);
   const rawRy = useMotionValue(0);
   const rotateX = useSpring(rawRx, { stiffness: 240, damping: 24 });
   const rotateY = useSpring(rawRy, { stiffness: 240, damping: 24 });
 
   const handleMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (prefersReduced || e.pointerType !== "mouse") return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const px = (e.clientX - rect.left) / rect.width - 0.5;
@@ -201,7 +204,7 @@ export function LandingSyllabusExplorer({ onOpenAuth }: { onOpenAuth: () => void
       <div
         role="tablist"
         aria-label="MAKAUT 2026 course categories"
-        className="mb-8 inline-flex flex-wrap gap-1.5 rounded-xl border border-border bg-surface p-1.5"
+        className="mb-8 inline-flex flex-wrap gap-1.5 rounded-xl border border-border bg-sunken p-1.5"
       >
         {CATEGORIES.map((category) => {
           const active = activeCategory === category;
@@ -253,7 +256,7 @@ export function LandingSyllabusExplorer({ onOpenAuth }: { onOpenAuth: () => void
                 aria-pressed={isSelected}
                 className={cn(
                   "flex w-full items-start justify-between gap-4 px-5 py-4 text-left transition-colors",
-                  isSelected ? "bg-primary/8 text-fg" : "text-fg hover:bg-sunken/70",
+                  isSelected ? "bg-primary-soft text-fg" : "text-fg hover:bg-sunken/70",
                 )}
               >
                 <div className="min-w-0">
@@ -291,7 +294,7 @@ export function LandingSyllabusExplorer({ onOpenAuth }: { onOpenAuth: () => void
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                   <div>
-                    <span className="font-mono text-xs font-semibold text-accent">
+                    <span className={cn("inline-block rounded-md border px-2 py-0.5 font-mono text-xs font-semibold", categoryToneClasses(selectedSubject.category).badge)}>
                       {selectedSubject.code}
                     </span>
                     <AnimatedTitleSwap
@@ -442,7 +445,7 @@ export function LandingVerificationShowcase() {
                   File: {sample.fileName} ({sample.fileSize})
                 </p>
 
-                <blockquote className="mt-3 border-l-2 border-primary/50 pl-4 text-sm leading-relaxed text-fg-muted">
+                <blockquote className="mt-3 rounded-xl border border-border bg-chrome/55 px-4 py-3 text-sm leading-relaxed text-fg-muted">
                   {sample.excerpt}
                 </blockquote>
               </article>

@@ -473,21 +473,27 @@ function ContributeContent() {
               <h2 className="font-display text-lg font-bold text-fg">How Verification Works</h2>
               <div className="mt-3.5 space-y-3.5 text-xs leading-relaxed text-fg-muted">
                 <div className="flex gap-2.5">
-                  <FileText className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary-soft text-primary">
+                    <FileText className="size-3.5" aria-hidden="true" />
+                  </span>
                   <div>
                     <p className="font-bold text-fg">1. PyMuPDF Text Extraction</p>
                     <p>Uploaded PDFs are validated, sanitized, and parsed automatically into searchable module context.</p>
                   </div>
                 </div>
                 <div className="flex gap-2.5">
-                  <Sparkles className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-indigo-soft text-indigo">
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                  </span>
                   <div>
                     <p className="font-bold text-fg">2. Three-Outcome AI Review</p>
                     <p>Submissions receive Verified, Correction Suggested, or Needs Review with textbook guidance.</p>
                   </div>
                 </div>
                 <div className="flex gap-2.5">
-                  <Lock className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-teal-soft text-teal">
+                    <Lock className="size-3.5" aria-hidden="true" />
+                  </span>
                   <div>
                     <p className="font-bold text-fg">3. Original File Always Preserved</p>
                     <p>Rectified study notes never overwrite your source PDF — classmates can always download the original.</p>
@@ -556,7 +562,7 @@ function ContributeContent() {
                         )}
                         <Link
                           href={`/ai-desk?noteId=${encodeURIComponent(n.id)}`}
-                          className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 font-medium text-primary hover:bg-sunken"
+                          className="inline-flex items-center gap-1 rounded border border-indigo/25 bg-indigo-soft px-2 py-1 font-medium text-indigo hover:opacity-90"
                         >
                           <Sparkles className="size-3" aria-hidden="true" />
                           AI Desk
