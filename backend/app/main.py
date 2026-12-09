@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 import json
 import secrets
-import sqlite3
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -53,7 +52,7 @@ def create_app(
     cfg = settings or Settings.from_env()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     cfg.uploads_dir.mkdir(parents=True, exist_ok=True)
-    db = Database(cfg.data_dir)
+    db = Database(cfg.data_dir, cfg.database_url)
     fb_verifier = verifier or FirebaseVerifier(cfg.firebase_project_id)
 
     app = FastAPI(title="BatchNotes API", version="2.0.0")
@@ -125,7 +124,7 @@ def create_app(
 
     @app.get("/api/v1/health")
     async def health() -> dict:
-        """Render health check; verify both the API process and SQLite availability."""
+        """Render health check; verify API and configured database availability."""
         try:
             with db.connect() as conn:
                 conn.execute("SELECT 1").fetchone()
@@ -141,6 +140,7 @@ def create_app(
             "service": "batchnotes-fastapi-backend",
             "liveAiConfigured": cfg.has_live_ai_key,
             "storageReady": True,
+            "database": db.backend,
             "fileStorage": "huggingface" if huggingface_storage_enabled(cfg) else "local-fallback",
         }
 
@@ -182,7 +182,7 @@ def create_app(
                 conn.execute(
                     """
                     INSERT INTO students (id, provider, full_name, email, student_id, section, profile_completed, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         full_name = excluded.full_name,
                         email = CASE WHEN excluded.email != '' THEN excluded.email ELSE students.email END,
@@ -194,7 +194,7 @@ def create_app(
                     (user["id"], user["provider"], clean_name, user["email"], clean_id, clean_section, created_at, now),
                 )
                 row = conn.execute("SELECT * FROM students WHERE id = ?", (user["id"],)).fetchone()
-        except sqlite3.IntegrityError:
+        except db.integrity_error:
             raise HTTPException(status_code=409, detail="This Student ID is already registered to another student.")
 
         updated = db.student_row_to_dict(row)
