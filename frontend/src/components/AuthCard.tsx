@@ -6,7 +6,7 @@ import {
   deleteUser,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
-  signInWithRedirect,
+  signInWithPopup,
   updateProfile,
 } from "firebase/auth";
 import { Loader2, LogIn, UserPlus } from "lucide-react";
@@ -53,10 +53,13 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
 
-      // Redirect navigates away from this page. Do not call syncProfile here:
-      // the AuthProvider resolves getRedirectResult after Firebase returns to
-      // BatchNotes and then performs the authenticated /auth/me request.
-      await signInWithRedirect(auth, provider);
+      // A popup keeps the current page alive, so we can synchronize the
+      // exact Firebase user returned by Google immediately.
+      const credential = await signInWithPopup(auth, provider);
+      const token = await credential.user.getIdToken();
+      if (!token) throw new Error("Google sign-in succeeded, but Firebase did not provide an ID token.");
+      const syncRes = await syncProfile();
+      if (syncRes.error) throw new Error(syncRes.error);
     } catch (err) {
       setError(firebaseErrorMessage(err));
       setBusy(false);
