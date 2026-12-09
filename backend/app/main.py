@@ -459,16 +459,19 @@ def create_app(
             row = conn.execute(
                 "SELECT contributor_id, storage_rel_path FROM notes WHERE id = ?", (note_id,)
             ).fetchone()
-            if not row:
-                raise HTTPException(status_code=404, detail="Contribution not found.")
-            if row["contributor_id"] != user["id"]:
-                raise HTTPException(status_code=403, detail="Only the original contributor can delete this note.")
-            conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+        if not row:
+            raise HTTPException(status_code=404, detail="Contribution not found.")
+        if row["contributor_id"] != user["id"]:
+            raise HTTPException(status_code=403, detail="Only the original contributor can delete this note.")
 
+        # Delete the object first. If cloud storage fails, preserve the database row.
         try:
             delete_note_pdf(cfg, row["storage_rel_path"])
         except Exception:
-            raise HTTPException(status_code=502, detail="The note was removed, but its stored PDF could not be deleted. Please retry.")
+            raise HTTPException(status_code=502, detail="Cloud file storage is temporarily unavailable; the note was not deleted.")
+
+        with db.connect() as conn:
+            conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
         return {"ok": True, "deleted": True, "id": note_id}
 
     @app.post("/api/v1/ai/analyze")
