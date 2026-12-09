@@ -223,8 +223,7 @@ function ContributeContent() {
             <div className="mb-4">
               <h2 className="font-display text-xl font-bold text-fg">Submit Study Material</h2>
               <p className="mt-0.5 text-xs text-fg-muted">
-                Uploaded PDFs are extracted with PyMuPDF, indexed in SQLite, and stored under{" "}
-                <code className="font-mono">backend/uploads/</code>.
+                Uploaded PDFs are extracted with PyMuPDF, indexed in Supabase PostgreSQL, and original files are stored in Hugging Face object storage.
               </p>
             </div>
 
@@ -500,8 +499,8 @@ function ContributeContent() {
             <div className="rounded-xl border border-border bg-surface p-5 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-fg">Your Backend Uploads</h2>
-                  <p className="text-xs text-fg-muted">Persisted in SQLite &amp; disk storage</p>
+                  <h2 className="font-display text-lg font-bold text-fg">Your Uploads</h2>
+                  <p className="text-xs text-fg-muted">Records in Supabase · PDFs in Hugging Face</p>
                 </div>
                 <span className="rounded-full bg-sunken px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-fg">
                   {myNotes.length}
