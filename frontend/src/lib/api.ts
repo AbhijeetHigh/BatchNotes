@@ -10,6 +10,164 @@ import { downloadBlob } from "./utils";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "https://batchnotes-1.onrender.com/api/v1").replace(/\/$/, "");
 
+const NOTES_STORAGE_PREFIX = "batchnotes_notes_cache_v1:";
+const STATS_STORAGE_PREFIX = "batchnotes_stats_cache_v1:";
+const SUBJECTS_STORAGE_KEY = "batchnotes_subjects_cache_v1";
+const IN_SESSION_TTL_MS = 5 * 60 * 1000;
+const STORAGE_MAX_AGE_MS = 30 * 60 * 1000;
+
+export interface NoteFilters {
+  query?: string;
+  subjectId?: string;
+  section?: string;
+  moduleNumber?: string | number;
+  aiStatus?: string;
+  contributorId?: string;
+}
+
+interface NotesCacheEntry {
+  notes: NoteContribution[];
+  savedAt: number;
+}
+
+interface StatsCacheEntry {
+  stats: NoteStats;
+  savedAt: number;
+}
+
+const memoryNotesCache = new Map<string, NotesCacheEntry>();
+const refreshedNotesKeysThisBoot = new Set<string>();
+const inflightNotesRequests = new Map<string, Promise<ApiResponse<{ notes: NoteContribution[] }>>>();
+
+const memoryStatsCache = new Map<string, StatsCacheEntry>();
+const refreshedStatsScopesThisBoot = new Set<string>();
+const inflightStatsRequests = new Map<string, Promise<NoteStats | null>>();
+
+function getCacheScope(explicitUserId?: string): string {
+  return auth?.currentUser?.uid || explicitUserId || "anon";
+}
+
+export function buildNotesFilterKey(filters?: NoteFilters): string {
+  const parts = [
+    ["query", filters?.query?.trim() || ""],
+    ["subjectId", filters?.subjectId || ""],
+    ["section", filters?.section || ""],
+    ["module", filters?.moduleNumber !== undefined && filters?.moduleNumber !== "" ? String(filters.moduleNumber) : ""],
+    ["aiStatus", filters?.aiStatus || ""],
+    ["contributorId", filters?.contributorId || ""],
+  ].filter(([, v]) => v !== "");
+  if (parts.length === 0) return "all";
+  return parts.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+}
+
+function fullNotesKey(scope: string, filterKey: string): string {
+  return `${scope}::${filterKey}`;
+}
+
+function readStorageMap(storageKey: string): Record<string, NotesCacheEntry> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.sessionStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, NotesCacheEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStorageNotes(scope: string, filterKey: string, entry: NotesCacheEntry): void {
+  if (typeof window === "undefined") return;
+  try {
+    const storageKey = `${NOTES_STORAGE_PREFIX}${scope}`;
+    const existing = readStorageMap(storageKey);
+    existing[filterKey] = entry;
+    // Cap per-user filter entries to keep sessionStorage lean
+    const entries = Object.entries(existing)
+      .filter(([, val]) => val && typeof val.savedAt === "number" && Date.now() - val.savedAt < STORAGE_MAX_AGE_MS)
+      .sort((a, b) => b[1].savedAt - a[1].savedAt)
+      .slice(0, 12);
+    window.sessionStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Ignore storage quota or private browsing errors cleanly
+  }
+}
+
+export function getCachedNotes(
+  filters?: NoteFilters,
+  explicitUserId?: string,
+): { notes: NoteContribution[]; needsRefresh: boolean } | null {
+  const scope = getCacheScope(explicitUserId);
+  const filterKey = buildNotesFilterKey(filters);
+  const fullKey = fullNotesKey(scope, filterKey);
+
+  let entry = memoryNotesCache.get(fullKey);
+  if (!entry) {
+    const stored = readStorageMap(`${NOTES_STORAGE_PREFIX}${scope}`)[filterKey];
+    if (stored && Array.isArray(stored.notes) && Date.now() - stored.savedAt < STORAGE_MAX_AGE_MS) {
+      entry = stored;
+      memoryNotesCache.set(fullKey, stored);
+    }
+  }
+  if (!entry) return null;
+
+  const isExpiredInSession = Date.now() - entry.savedAt > IN_SESSION_TTL_MS;
+  const needsRefresh = !refreshedNotesKeysThisBoot.has(fullKey) || isExpiredInSession;
+  return { notes: entry.notes, needsRefresh };
+}
+
+export function getCachedStats(
+  explicitUserId?: string,
+): { stats: NoteStats; needsRefresh: boolean } | null {
+  const scope = getCacheScope(explicitUserId);
+  let entry = memoryStatsCache.get(scope);
+  if (!entry && typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(`${STATS_STORAGE_PREFIX}${scope}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as StatsCacheEntry;
+        if (parsed?.stats && Date.now() - parsed.savedAt < STORAGE_MAX_AGE_MS) {
+          entry = parsed;
+          memoryStatsCache.set(scope, parsed);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (!entry) return null;
+  const needsRefresh =
+    !refreshedStatsScopesThisBoot.has(scope) || Date.now() - entry.savedAt > IN_SESSION_TTL_MS;
+  return { stats: entry.stats, needsRefresh };
+}
+
+export function invalidateNotesCache(): void {
+  memoryNotesCache.clear();
+  refreshedNotesKeysThisBoot.clear();
+  memoryStatsCache.clear();
+  refreshedStatsScopesThisBoot.clear();
+  if (typeof window === "undefined") return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i++) {
+      const key = window.sessionStorage.key(i);
+      if (key && (key.startsWith(NOTES_STORAGE_PREFIX) || key.startsWith(STATS_STORAGE_PREFIX))) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearAllApiCaches(): void {
+  invalidateNotesCache();
+  cachedSubjects = null;
+}
+
 export type ApiResponse<T> =
   | ({ ok: true; status: number } & T)
   | { ok: false; status: number; error: string };
@@ -73,9 +231,30 @@ let cachedSubjects: Subject[] | null = null;
 
 export async function fetchSubjects(): Promise<Subject[]> {
   if (cachedSubjects) return cachedSubjects;
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(SUBJECTS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Subject[];
+        if (Array.isArray(parsed) && parsed.length) {
+          cachedSubjects = parsed;
+          return cachedSubjects;
+        }
+      }
+    } catch {
+      // ignore storage read failure
+    }
+  }
   const res = await apiRequest<{ subjects: Subject[] }>("/subjects");
   if (res.ok && Array.isArray(res.subjects) && res.subjects.length) {
     cachedSubjects = res.subjects;
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem(SUBJECTS_STORAGE_KEY, JSON.stringify(cachedSubjects));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
     return cachedSubjects;
   }
   return MAKAUT_2026_FALLBACK;
@@ -92,19 +271,68 @@ export async function saveProfile(payload: { fullName: string; studentId: string
   });
 }
 
-export async function fetchStats(): Promise<NoteStats | null> {
-  const res = await apiRequest<{ stats: NoteStats }>("/notes/stats");
-  return res.ok ? res.stats : null;
+export async function fetchStats(options?: {
+  forceRefresh?: boolean;
+  userId?: string;
+}): Promise<NoteStats | null> {
+  const scope = getCacheScope(options?.userId);
+  if (!options?.forceRefresh) {
+    const cached = getCachedStats(scope);
+    if (cached && !cached.needsRefresh) {
+      return cached.stats;
+    }
+  }
+
+  const pending = inflightStatsRequests.get(scope);
+  if (pending && !options?.forceRefresh) {
+    return pending;
+  }
+
+  const req = apiRequest<{ stats: NoteStats }>("/notes/stats")
+    .then((res) => {
+      if (res.ok && res.stats) {
+        const entry: StatsCacheEntry = { stats: res.stats, savedAt: Date.now() };
+        memoryStatsCache.set(scope, entry);
+        refreshedStatsScopesThisBoot.add(scope);
+        if (typeof window !== "undefined") {
+          try {
+            window.sessionStorage.setItem(`${STATS_STORAGE_PREFIX}${scope}`, JSON.stringify(entry));
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return res.stats;
+      }
+      return null;
+    })
+    .finally(() => {
+      inflightStatsRequests.delete(scope);
+    });
+
+  inflightStatsRequests.set(scope, req);
+  return req;
 }
 
-export async function fetchNotes(filters?: {
-  query?: string;
-  subjectId?: string;
-  section?: string;
-  moduleNumber?: string | number;
-  aiStatus?: string;
-  contributorId?: string;
-}): Promise<ApiResponse<{ notes: NoteContribution[] }>> {
+export async function fetchNotes(
+  filters?: NoteFilters,
+  options?: { forceRefresh?: boolean; userId?: string },
+): Promise<ApiResponse<{ notes: NoteContribution[] }>> {
+  const scope = getCacheScope(options?.userId);
+  const filterKey = buildNotesFilterKey(filters);
+  const fullKey = fullNotesKey(scope, filterKey);
+
+  if (!options?.forceRefresh) {
+    const cached = getCachedNotes(filters, scope);
+    if (cached && !cached.needsRefresh) {
+      return { ok: true, status: 200, notes: cached.notes };
+    }
+  }
+
+  const pending = inflightNotesRequests.get(fullKey);
+  if (pending && !options?.forceRefresh) {
+    return pending;
+  }
+
   const params = new URLSearchParams();
   if (filters?.query) params.set("query", filters.query);
   if (filters?.subjectId) params.set("subjectId", filters.subjectId);
@@ -113,7 +341,23 @@ export async function fetchNotes(filters?: {
   if (filters?.aiStatus) params.set("aiStatus", filters.aiStatus);
   if (filters?.contributorId) params.set("contributorId", filters.contributorId);
   const qs = params.toString();
-  return apiRequest<{ notes: NoteContribution[] }>(`/notes${qs ? `?${qs}` : ""}`);
+
+  const req = apiRequest<{ notes: NoteContribution[] }>(`/notes${qs ? `?${qs}` : ""}`)
+    .then((res) => {
+      if (res.ok && Array.isArray(res.notes)) {
+        const entry: NotesCacheEntry = { notes: res.notes, savedAt: Date.now() };
+        memoryNotesCache.set(fullKey, entry);
+        refreshedNotesKeysThisBoot.add(fullKey);
+        writeStorageNotes(scope, filterKey, entry);
+      }
+      return res;
+    })
+    .finally(() => {
+      inflightNotesRequests.delete(fullKey);
+    });
+
+  inflightNotesRequests.set(fullKey, req);
+  return req;
 }
 
 export async function fetchNoteById(id: string) {
@@ -145,7 +389,9 @@ export async function uploadNote(
   };
 
   if (typeof XMLHttpRequest === "undefined" || !onProgress) {
-    return apiRequest<{ note: NoteContribution }>("/notes", { method: "POST", body: buildForm() });
+    const res = await apiRequest<{ note: NoteContribution }>("/notes", { method: "POST", body: buildForm() });
+    if (res.ok) invalidateNotesCache();
+    return res;
   }
 
   const url = `${API_BASE}/notes`;
@@ -171,6 +417,7 @@ export async function uploadNote(
           data = {};
         }
         if (xhr.status >= 200 && xhr.status < 300 && data.ok !== false) {
+          invalidateNotesCache();
           resolve({ ...(data as { note: NoteContribution }), ok: true, status: xhr.status });
           return;
         }
@@ -214,16 +461,20 @@ export async function updateNote(
     sourceText?: string;
   },
 ) {
-  return apiRequest<{ note: NoteContribution }>(`/notes/${encodeURIComponent(noteId)}`, {
+  const res = await apiRequest<{ note: NoteContribution }>(`/notes/${encodeURIComponent(noteId)}`, {
     method: "PATCH",
     body: JSON.stringify(payload),
   });
+  if (res.ok) invalidateNotesCache();
+  return res;
 }
 
 export async function deleteNote(noteId: string) {
-  return apiRequest<{ deleted: boolean; id: string }>(`/notes/${encodeURIComponent(noteId)}`, {
+  const res = await apiRequest<{ deleted: boolean; id: string }>(`/notes/${encodeURIComponent(noteId)}`, {
     method: "DELETE",
   });
+  if (res.ok) invalidateNotesCache();
+  return res;
 }
 
 async function fetchAuthorizedBlob(
@@ -267,10 +518,12 @@ export async function fetchPdfPreviewUrl(
 }
 
 export async function analyzeNote(noteId: string) {
-  return apiRequest<{ note: NoteContribution; liveAiConfigured: boolean; warning?: string }>("/ai/analyze", {
+  const res = await apiRequest<{ note: NoteContribution; liveAiConfigured: boolean; warning?: string }>("/ai/analyze", {
     method: "POST",
     body: JSON.stringify({ noteId }),
   });
+  if (res.ok) invalidateNotesCache();
+  return res;
 }
 
 export async function synthesizeModule(subjectId: string, moduleNumber: number) {

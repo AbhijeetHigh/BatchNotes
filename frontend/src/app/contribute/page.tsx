@@ -31,6 +31,8 @@ import {
   fetchNotes,
   fetchStats,
   fetchSubjects,
+  getCachedNotes,
+  getCachedStats,
   uploadNote,
 } from "@/lib/api";
 import { SECTIONS, type NoteContribution, type NoteStats, type Subject } from "@/lib/subjects";
@@ -82,10 +84,22 @@ function ContributeContent() {
 
   const loadMyContributions = useCallback(async () => {
     if (!user) return;
-    setLoadingMine(true);
+    const cachedMine = getCachedNotes({ contributorId: user.id }, user.id);
+    const cachedStats = getCachedStats(user.id);
+    if (cachedMine) {
+      setMyNotes(cachedMine.notes);
+      setLoadingMine(false);
+    } else {
+      setLoadingMine(true);
+    }
+    if (cachedStats) setStats(cachedStats.stats);
+
     const [notesRes, statsRes] = await Promise.all([
-      fetchNotes({ contributorId: user.id }),
-      fetchStats(),
+      fetchNotes(
+        { contributorId: user.id },
+        { forceRefresh: Boolean(cachedMine?.needsRefresh), userId: user.id },
+      ),
+      fetchStats({ forceRefresh: Boolean(cachedStats?.needsRefresh), userId: user.id }),
     ]);
     setLoadingMine(false);
     if (notesRes.ok) setMyNotes(notesRes.notes);

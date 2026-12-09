@@ -17,6 +17,7 @@ import {
   fetchNoteById,
   fetchNotes,
   fetchSubjects,
+  getCachedNotes,
   synthesizeModule,
 } from "@/lib/api";
 import type { NoteContribution, Subject } from "@/lib/subjects";
@@ -46,7 +47,19 @@ function AiDeskContent() {
 
   const refreshAll = useCallback(async () => {
     if (!user) return;
-    const [notesRes, subs] = await Promise.all([fetchNotes(), fetchSubjects()]);
+    const cachedNotes = getCachedNotes({}, user.id);
+    if (cachedNotes) {
+      setNotes(cachedNotes.notes);
+      setSelectedId((prev) => {
+        if (requestedId && cachedNotes.notes.some((n) => n.id === requestedId)) return requestedId;
+        if (prev && cachedNotes.notes.some((n) => n.id === prev)) return prev;
+        return cachedNotes.notes[0]?.id ?? "";
+      });
+    }
+    const [notesRes, subs] = await Promise.all([
+      fetchNotes({}, { forceRefresh: Boolean(cachedNotes?.needsRefresh), userId: user.id }),
+      fetchSubjects(),
+    ]);
     setSubjects(subs);
     if (notesRes.ok) {
       setNotes(notesRes.notes);
