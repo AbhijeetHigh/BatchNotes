@@ -13,7 +13,7 @@ from .ai import analyze_note_content, synthesize_module_notes
 from .auth import FirebaseVerifier, extract_provider, needs_profile_completion
 from .config import Settings
 from .db import Database
-from .pdf_utils import extract_pdf_text, read_upload_limited, resolve_pdf, store_pdf, validate_pdf_upload
+from .pdf_utils import extract_pdf_text, read_upload_limited, validate_pdf_upload
 from .subjects import SECTIONS, STATUS_PENDING, SUBJECTS, SUBJECT_BY_ID, get_module
 from .object_storage import delete_note_pdf, download_filename_header, huggingface_storage_enabled, read_note_pdf, store_note_pdf
 
