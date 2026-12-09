@@ -1,14 +1,35 @@
-FROM python:3.13-slim
+# Build from the repository root (the directory containing this Dockerfile).
+# Render must use "." as the Docker build context so backend/ is available to COPY.
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1 \
+    BATCHNOTES_BACKEND_DIR=/app
 
 WORKDIR /app
 
-COPY backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+# Install Python dependencies separately to make Docker layer caching effective.
+COPY backend/requirements.txt /app/requirements.txt
+RUN python -m pip install --upgrade pip && \
+    python -m pip install --no-cache-dir -r /app/requirements.txt && \
+    python -m pip check
 
-COPY backend/app ./app
-RUN mkdir -p /app/data /app/uploads
+# Copy only the FastAPI application; frontend assets are built/deployed separately.
+COPY backend/app/ /app/app/
 
-ENV BATCHNOTES_BACKEND_DIR=/app
+# Create writable runtime directories and run as an unprivileged user.
+RUN mkdir -p /app/data /app/uploads && \
+    useradd --system --uid 10001 --create-home --home-dir /home/batchnotes batchnotes && \
+    chown -R batchnotes:batchnotes /app
+
+# Fail the image build early if imports or application initialization are broken.
+RUN python -c "from app.main import app; print('BatchNotes FastAPI import OK:', app.title)"
+
+USER batchnotes
+
 EXPOSE 8000
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Render injects PORT. Bind on all interfaces and use exec so Uvicorn receives signals.
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]

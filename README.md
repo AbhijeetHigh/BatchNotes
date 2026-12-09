@@ -234,6 +234,37 @@ batchnotes/
 | `NEXT_PUBLIC_API_BASE_URL` | `/api/v1` | Optional direct browser API base URL |
 | `NEXT_PUBLIC_FIREBASE_*` | `batchnotes-c3d9f` defaults | Firebase Web SDK client credentials (`NEXT_PUBLIC_FIREBASE_API_KEY` required at runtime) |
 
+## Deploying the Backend on Render
+
+The repository includes a root-level `Dockerfile` and `render.yaml`. Create a Render **Web Service** from this repository and select **Docker** (or use the Blueprint flow to read `render.yaml`). Keep the Docker build context at the repository root because the Dockerfile copies files from `backend/`.
+
+After deployment, test these public URLs:
+
+- `https://YOUR-SERVICE.onrender.com/` — returns a small JSON welcome response.
+- `https://YOUR-SERVICE.onrender.com/api/v1/health` — Render health check; should return `ok: true` and `storageReady: true`.
+- `https://YOUR-SERVICE.onrender.com/docs` — FastAPI interactive API documentation.
+
+A browser showing `{"detail":"Not Found"}` at the root URL previously meant that the API had no `/` route; it did not, by itself, prove that the container deployment had failed. Use the health URL and Render deploy logs to distinguish a route-level 404 from a failed build or startup.
+
+### Required Render environment variables
+
+- `FIREBASE_PROJECT_ID=batchnotes-c3d9f` (must match the Firebase project used by the frontend).
+- `CORS_ORIGINS=https://YOUR-FRONTEND-DOMAIN` (comma-separated exact origins if there are multiple).
+- `GEMINI_API_KEY` (optional; add a secret value to enable Gemini).
+- `OPENAI_API_KEY` (optional; used if Gemini is not configured).
+
+Do not put AI provider keys in any `NEXT_PUBLIC_*` frontend variable.
+
+### Connect the deployed frontend
+
+For a Vercel deployment, set the server-side environment variable `BACKEND_URL=https://YOUR-SERVICE.onrender.com` and redeploy the frontend. The Next.js rewrite forwards `/api/v1/*` requests to Render.
+
+For the static Netlify deployment configured by `netlify.toml`, the existing `/api/v1/*` redirect proxies requests to `https://batchnotes.onrender.com`. If your Render service has a different hostname, update that target in `netlify.toml` before deploying. Alternatively, set `NEXT_PUBLIC_API_BASE_URL=https://YOUR-SERVICE.onrender.com/api/v1` and add the frontend origin to Render's `CORS_ORIGINS`.
+
+### Important: persistent data
+
+The current backend stores SQLite and uploaded PDFs on the local filesystem. Render's free web-service filesystem is ephemeral: a redeploy, restart, or instance replacement can erase this data. Do not treat this configuration as production-safe for real student contributions. Before relying on it, attach a persistent disk on a paid Render plan and set `BATCHNOTES_BACKEND_DIR` to its mount path (for example `/var/data`), or migrate the database to managed PostgreSQL and uploaded originals to object storage. The app currently uses SQLite, so a persistent disk is the minimal short-term preservation option; it is not a multi-instance scaling solution.
+
 ## API Endpoints
 
 Protected endpoints require `Authorization: Bearer <firebase-id-token>`.
