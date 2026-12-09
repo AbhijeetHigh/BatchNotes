@@ -1,6 +1,6 @@
 "use client";
 
-import { onAuthStateChanged, signOut as fbSignOut, type User } from "firebase/auth";
+import { getRedirectResult, onAuthStateChanged, signOut as fbSignOut, type User } from "firebase/auth";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchMe } from "@/lib/api";
 import { auth } from "@/lib/firebase";
@@ -63,13 +63,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (syncPausedRef.current) return;
+
+    let active = true;
+
+    const syncSignedInUser = async (fbUser: User | null) => {
+      if (!active) return;
       setFirebaseUser(fbUser);
+
+      // A null user means Firebase has finished restoring persistence and there
+      // is no signed-in session. A real user must always be synchronized with
+      // FastAPI before the app decides which page to open.
+      if (!fbUser) {
+        await loadProfile(null);
+        if (active) setLoading(false);
+        return;
+      }
+
+      if (syncPausedRef.current) {
+        if (active) setLoading(false);
+        return;
+      }
+
+      setLoading(true);
       await loadProfile(fbUser);
-      setLoading(false);
-    });
-    return () => unsub();
+      if (active) setLoading(false);
+    };
+
+    const unsubscribe = onAuthStateChanged(
+      auth,
+      (fbUser) => { void syncSignedInUser(fbUser); },
+      (error) => {
+        if (!active) return;
+        setBackendError(error.message || "Could not restore your Firebase session.");
+        setLoading(false);
+      },
+    );
+
+    // Google redirect sign-in returns to the app in a fresh page load.
+    // Resolve the redirect result explicitly, then synchronize the resulting
+    // Firebase user with the backend. onAuthStateChanged remains the normal
+    // session-restoration path for subsequent visits.
+    void getRedirectResult(auth)
+      .then(async (result) => {
+        if (active && result?.user) {
+          await syncSignedInUser(result.user);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const message = error instanceof Error ? error.message : "Google sign-in could not be completed.";
+        setBackendError(message);
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [loadProfile]);
 
   const setAuthSyncPaused = useCallback((paused: boolean) => {
