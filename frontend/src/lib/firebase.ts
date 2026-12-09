@@ -19,7 +19,7 @@ let firebaseInitError = "";
 
 if (typeof window !== "undefined") {
   if (!firebaseConfig.apiKey) {
-    firebaseInitError = "Firebase Web API key is missing. Add NEXT_PUBLIC_FIREBASE_API_KEY to your Netlify environment variables and redeploy.";
+    firebaseInitError = "Firebase Web API key is missing. Add NEXT_PUBLIC_FIREBASE_API_KEY to your Vercel environment variables and redeploy.";
   } else {
     app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
     auth = getAuth(app);
