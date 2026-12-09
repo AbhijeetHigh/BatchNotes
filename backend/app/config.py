@@ -21,6 +21,7 @@ class Settings:
     hf_s3_region: str = "us-east-1"
     hf_s3_access_key: str = ""
     hf_s3_secret_key: str = ""
+    database_url: str = ""
 
     @property
     def has_live_ai_key(self) -> bool:
@@ -56,4 +57,5 @@ class Settings:
             hf_s3_region=os.getenv("HF_S3_REGION", "us-east-1").strip(),
             hf_s3_access_key=os.getenv("HF_S3_ACCESS_KEY", "").strip(),
             hf_s3_secret_key=os.getenv("HF_S3_SECRET_KEY", "").strip(),
+            database_url=os.getenv("DATABASE_URL", "").strip(),
         )
