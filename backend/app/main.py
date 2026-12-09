@@ -188,7 +188,7 @@ def create_app(
                         email = CASE WHEN excluded.email != '' THEN excluded.email ELSE students.email END,
                         student_id = excluded.student_id,
                         section = excluded.section,
-                        profile_completed = 1,
+                        profile_completed = TRUE,
                         updated_at = excluded.updated_at
                     """,
                     (user["id"], user["provider"], clean_name, user["email"], clean_id, clean_section, created_at, now),
