@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 import json
 import httpx
@@ -97,20 +98,31 @@ def build_heuristic_review(note: dict, combined: str) -> dict:
 
 
 async def _call_gemini(api_key: str, prompt: str, model: str = "gemini-3.8-flash") -> tuple[str | None, str | None]:
+    # Retry transient provider overload/rate-limit/server errors before using
+    # the existing server-side fallback. Do not retry permanent 4xx errors.
+    retryable_statuses = {429, 500, 502, 503, 504}
+    delays = (1, 2)
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                json={"contents": [{"parts": [{"text": prompt}]}]},
-            )
-        if not resp.is_success:
-            return None, f"Gemini HTTP {resp.status_code}"
-        data = resp.json()
-        text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text")
-        return (str(text), None) if text else (None, "Gemini returned no text")
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            for attempt in range(len(delays) + 1):
+                resp = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                    json={"contents": [{"parts": [{"text": prompt}]}]},
+                )
+                if resp.is_success:
+                    data = resp.json()
+                    text = data.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text")
+                    return (str(text), None) if text else (None, "Gemini returned no text")
+
+                if resp.status_code not in retryable_statuses or attempt >= len(delays):
+                    return None, f"Gemini HTTP {resp.status_code}"
+
+                await asyncio.sleep(delays[attempt])
     except Exception as exc:
         return None, type(exc).__name__
+
+    return None, "Gemini request failed after retries"
 
 
 async def _call_openai(api_key: str, prompt: str) -> tuple[str | None, str | None]:
