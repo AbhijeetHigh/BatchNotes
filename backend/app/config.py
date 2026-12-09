@@ -16,6 +16,11 @@ class Settings:
     cors_origins: tuple[str, ...]
     max_upload_bytes: int = 25 * 1024 * 1024
     gemini_model: str = "gemini-3.8-flash"
+    hf_s3_endpoint: str = "https://sam-r1ddha02.s3.hf.co"
+    hf_s3_bucket: str = ""
+    hf_s3_region: str = "us-east-1"
+    hf_s3_access_key: str = ""
+    hf_s3_secret_key: str = ""
 
     @property
     def has_live_ai_key(self) -> bool:
@@ -46,4 +51,9 @@ class Settings:
             open_ai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
             cors_origins=origins,
             gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash",
+            hf_s3_endpoint=os.getenv("HF_S3_ENDPOINT", "https://sam-r1ddha02.s3.hf.co").strip().rstrip("/"),
+            hf_s3_bucket=os.getenv("HF_S3_BUCKET", "").strip(),
+            hf_s3_region=os.getenv("HF_S3_REGION", "us-east-1").strip(),
+            hf_s3_access_key=os.getenv("HF_S3_ACCESS_KEY", "").strip(),
+            hf_s3_secret_key=os.getenv("HF_S3_SECRET_KEY", "").strip(),
         )

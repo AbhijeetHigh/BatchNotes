@@ -6,15 +6,16 @@ import sqlite3
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from .ai import analyze_note_content, synthesize_module_notes
 from .auth import FirebaseVerifier, extract_provider, needs_profile_completion
 from .config import Settings
 from .db import Database
-from .pdf_utils import extract_pdf_text, read_upload_limited, resolve_pdf, store_pdf, validate_pdf_upload
+from .pdf_utils import extract_pdf_text, read_upload_limited, validate_pdf_upload
 from .subjects import SECTIONS, STATUS_PENDING, SUBJECTS, SUBJECT_BY_ID, get_module
+from .object_storage import delete_note_pdf, download_filename_header, huggingface_storage_enabled, read_note_pdf, store_note_pdf
 
 
 class ProfileUpdateBody(BaseModel):
@@ -140,6 +141,7 @@ def create_app(
             "service": "batchnotes-fastapi-backend",
             "liveAiConfigured": cfg.has_live_ai_key,
             "storageReady": True,
+            "fileStorage": "huggingface" if huggingface_storage_enabled(cfg) else "local-fallback",
         }
 
     @app.get("/api/v1/subjects")
@@ -306,8 +308,8 @@ def create_app(
         file_type = "application/pdf" if raw_ct in ("", "application/octet-stream") else (file.content_type or "application/pdf")
 
         note_id = f"note_{int(datetime.now(timezone.utc).timestamp() * 1000)}_{secrets.token_hex(2)}"
-        rel_path = store_pdf(
-            cfg.uploads_dir,
+        rel_path = store_note_pdf(
+            cfg,
             subject["id"],
             module["number"],
             clean_section,
@@ -356,9 +358,10 @@ def create_app(
                 )
                 row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
         except Exception:
-            written = resolve_pdf(cfg.uploads_dir, rel_path)
-            if written:
-                written.unlink(missing_ok=True)
+            try:
+                delete_note_pdf(cfg, rel_path)
+            except Exception:
+                pass
             raise
 
         return {"ok": True, "note": db.note_row_to_dict(row, include_extracted_text=True)}
@@ -433,19 +436,21 @@ def create_app(
         note_id: str,
         inline: bool = Query(default=False),
         _user: dict = Depends(require_user),
-    ) -> FileResponse:
+    ) -> Response:
         with db.connect() as conn:
             row = conn.execute("SELECT file_name, storage_rel_path FROM notes WHERE id = ?", (note_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="PDF file not found on server.")
-        pdf_path = resolve_pdf(cfg.uploads_dir, row["storage_rel_path"])
-        if not pdf_path:
-            raise HTTPException(status_code=404, detail="PDF file not found on server.")
-        return FileResponse(
-            path=pdf_path,
+        try:
+            pdf_bytes = read_note_pdf(cfg, row["storage_rel_path"])
+        except Exception:
+            raise HTTPException(status_code=502, detail="Cloud file storage is temporarily unavailable.")
+        if pdf_bytes is None:
+            raise HTTPException(status_code=404, detail="PDF file not found in storage.")
+        return Response(
+            content=pdf_bytes,
             media_type="application/pdf",
-            filename=row["file_name"],
-            content_disposition_type="inline" if inline else "attachment",
+            headers={"Content-Disposition": download_filename_header(row["file_name"], inline)},
         )
 
     @app.delete("/api/v1/notes/{note_id}")
@@ -460,9 +465,10 @@ def create_app(
                 raise HTTPException(status_code=403, detail="Only the original contributor can delete this note.")
             conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
 
-        pdf_path = resolve_pdf(cfg.uploads_dir, row["storage_rel_path"])
-        if pdf_path:
-            pdf_path.unlink(missing_ok=True)
+        try:
+            delete_note_pdf(cfg, row["storage_rel_path"])
+        except Exception:
+            raise HTTPException(status_code=502, detail="The note was removed, but its stored PDF could not be deleted. Please retry.")
         return {"ok": True, "deleted": True, "id": note_id}
 
     @app.post("/api/v1/ai/analyze")
