@@ -7,30 +7,55 @@ from typing import Iterator
 from .subjects import SECTIONS, STATUS_CORRECTION, STATUS_NEEDS_REVIEW, STATUS_PENDING, STATUS_VERIFIED, SUBJECTS
 
 
-class Database:
-    """SQLite persistence for students and note contributions."""
+class _PostgresConnection:
+    """Small compatibility adapter so existing parameterized SQL works on both databases."""
 
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, connection) -> None:
+        self._connection = connection
+
+    def execute(self, sql: str, params=()):
+        # Application queries use SQLite's '?' placeholders; psycopg uses '%s'.
+        return self._connection.execute(sql.replace("?", "%s"), params)
+
+
+class Database:
+    """Persistent PostgreSQL storage in production, SQLite for local development/tests."""
+
+    def __init__(self, data_dir: Path, database_url: str = "") -> None:
+        self.database_url = (database_url or "").strip()
+        self.backend = "postgresql" if self.database_url else "sqlite"
         data_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = data_dir / "batchnotes.db"
-        with self.connect() as conn:
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS students (
+        if self.backend == "postgresql":
+            import psycopg
+            from psycopg.rows import dict_row
+
+            self._psycopg = psycopg
+            self._row_factory = dict_row
+            self.integrity_error = psycopg.IntegrityError
+        else:
+            self._psycopg = None
+            self._row_factory = None
+            self.integrity_error = sqlite3.IntegrityError
+        self._initialize()
+
+    def _initialize(self) -> None:
+        if self.backend == "postgresql":
+            statements = (
+                """CREATE TABLE IF NOT EXISTS students (
                     id TEXT PRIMARY KEY,
                     provider TEXT NOT NULL,
                     full_name TEXT NOT NULL,
                     email TEXT NOT NULL,
                     student_id TEXT NOT NULL DEFAULT '',
                     section TEXT NOT NULL DEFAULT '',
-                    profile_completed INTEGER NOT NULL DEFAULT 0,
+                    profile_completed BOOLEAN NOT NULL DEFAULT FALSE,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id
-                    ON students(student_id) WHERE student_id != '';
-
-                CREATE TABLE IF NOT EXISTS notes (
+                )""",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id
+                    ON students(student_id) WHERE student_id != ''""",
+                """CREATE TABLE IF NOT EXISTS notes (
                     id TEXT PRIMARY KEY,
                     subject_id TEXT NOT NULL,
                     subject_code TEXT NOT NULL,
@@ -42,7 +67,7 @@ class Database:
                     source_text TEXT NOT NULL DEFAULT '',
                     extracted_pdf_text TEXT NOT NULL DEFAULT '',
                     file_name TEXT NOT NULL,
-                    file_size_bytes INTEGER NOT NULL,
+                    file_size_bytes BIGINT NOT NULL,
                     file_type TEXT NOT NULL,
                     storage_rel_path TEXT NOT NULL,
                     contributor_id TEXT NOT NULL,
@@ -53,14 +78,78 @@ class Database:
                     ai_review_json TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_notes_subject_mod ON notes(subject_id, module_number);
-                CREATE INDEX IF NOT EXISTS idx_notes_contributor ON notes(contributor_id);
-                """
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_notes_subject_mod ON notes(subject_id, module_number)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_contributor ON notes(contributor_id)",
             )
+            with self.connect() as conn:
+                for statement in statements:
+                    conn.execute(statement)
+        else:
+            with self.connect() as conn:
+                conn.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS students (
+                        id TEXT PRIMARY KEY,
+                        provider TEXT NOT NULL,
+                        full_name TEXT NOT NULL,
+                        email TEXT NOT NULL,
+                        student_id TEXT NOT NULL DEFAULT '',
+                        section TEXT NOT NULL DEFAULT '',
+                        profile_completed INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id
+                        ON students(student_id) WHERE student_id != '';
+
+                    CREATE TABLE IF NOT EXISTS notes (
+                        id TEXT PRIMARY KEY,
+                        subject_id TEXT NOT NULL,
+                        subject_code TEXT NOT NULL,
+                        subject_name TEXT NOT NULL,
+                        module_number INTEGER NOT NULL,
+                        module_title TEXT NOT NULL,
+                        topic TEXT NOT NULL,
+                        description TEXT NOT NULL DEFAULT '',
+                        source_text TEXT NOT NULL DEFAULT '',
+                        extracted_pdf_text TEXT NOT NULL DEFAULT '',
+                        file_name TEXT NOT NULL,
+                        file_size_bytes INTEGER NOT NULL,
+                        file_type TEXT NOT NULL,
+                        storage_rel_path TEXT NOT NULL,
+                        contributor_id TEXT NOT NULL,
+                        contributor_name TEXT NOT NULL,
+                        contributor_student_id TEXT NOT NULL,
+                        contributor_section TEXT NOT NULL,
+                        ai_status TEXT NOT NULL,
+                        ai_review_json TEXT,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_notes_subject_mod ON notes(subject_id, module_number);
+                    CREATE INDEX IF NOT EXISTS idx_notes_contributor ON notes(contributor_id);
+                    """
+                )
 
     @contextmanager
-    def connect(self) -> Iterator[sqlite3.Connection]:
+    def connect(self) -> Iterator:
+        if self.backend == "postgresql":
+            connection = self._psycopg.connect(
+                self.database_url,
+                row_factory=self._row_factory,
+                connect_timeout=10,
+            )
+            try:
+                yield _PostgresConnection(connection)
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+            finally:
+                connection.close()
+            return
+
         conn = sqlite3.connect(self.db_path, timeout=15)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
@@ -74,7 +163,7 @@ class Database:
             conn.close()
 
     @staticmethod
-    def student_row_to_dict(row: sqlite3.Row) -> dict:
+    def student_row_to_dict(row) -> dict:
         return {
             "id": row["id"],
             "provider": row["provider"],
@@ -88,7 +177,7 @@ class Database:
         }
 
     @staticmethod
-    def note_row_to_dict(row: sqlite3.Row, include_extracted_text: bool = True) -> dict:
+    def note_row_to_dict(row, include_extracted_text: bool = True) -> dict:
         has_file = bool(row["storage_rel_path"])
         out = {
             "id": row["id"],
