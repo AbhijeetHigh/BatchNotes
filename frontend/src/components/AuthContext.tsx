@@ -1,6 +1,6 @@
 "use client";
 
-import { getRedirectResult, onAuthStateChanged, signOut as fbSignOut, type User } from "firebase/auth";
+import { onAuthStateChanged, signOut as fbSignOut, type User } from "firebase/auth";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchMe } from "@/lib/api";
 import { auth } from "@/lib/firebase";
@@ -40,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [backendError, setBackendError] = useState<string | null>(null);
   const syncPausedRef = useRef(false);
+  const syncSequenceRef = useRef(0);
 
   const loadProfile = useCallback(async (fbUser: User | null): Promise<ProfileSyncResult> => {
     if (!fbUser) {
@@ -47,7 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setBackendError(null);
       return { user: null, error: null };
     }
-    const res = await fetchMe();
+    const res = await fetchMe(fbUser);
     if (res.ok) {
       setUser(res.user);
       setBackendError(null);
@@ -65,33 +66,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
-
-    const syncSignedInUser = async (fbUser: User | null) => {
-      if (!active) return;
-      setFirebaseUser(fbUser);
-
-      // A null user means Firebase has finished restoring persistence and there
-      // is no signed-in session. A real user must always be synchronized with
-      // FastAPI before the app decides which page to open.
-      if (!fbUser) {
-        await loadProfile(null);
-        if (active) setLoading(false);
-        return;
-      }
-
-      if (syncPausedRef.current) {
-        if (active) setLoading(false);
-        return;
-      }
-
-      setLoading(true);
-      await loadProfile(fbUser);
-      if (active) setLoading(false);
-    };
-
     const unsubscribe = onAuthStateChanged(
       auth,
-      (fbUser) => { void syncSignedInUser(fbUser); },
+      async (fbUser) => {
+        if (!active) return;
+        const sequence = ++syncSequenceRef.current;
+        setFirebaseUser(fbUser);
+
+        if (!fbUser) {
+          setUser(null);
+          setBackendError(null);
+          setLoading(false);
+          return;
+        }
+
+        if (syncPausedRef.current) return;
+        setLoading(true);
+        const result = await loadProfile(fbUser);
+        if (!active || sequence !== syncSequenceRef.current) return;
+        if (result.error) setBackendError(result.error);
+        setLoading(false);
+      },
       (error) => {
         if (!active) return;
         setBackendError(error.message || "Could not restore your Firebase session.");
@@ -99,29 +94,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
     );
 
-    // Google redirect sign-in returns to the app in a fresh page load.
-    // Resolve the redirect result explicitly, then synchronize the resulting
-    // Firebase user with the backend. onAuthStateChanged remains the normal
-    // session-restoration path for subsequent visits.
-    void getRedirectResult(auth)
-      .then(async (result) => {
-        if (active && result?.user) {
-          await syncSignedInUser(result.user);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        const message = error instanceof Error ? error.message : "Google sign-in could not be completed.";
-        setBackendError(message);
-        setLoading(false);
-      });
-
     return () => {
       active = false;
       unsubscribe();
     };
   }, [loadProfile]);
-
   const setAuthSyncPaused = useCallback((paused: boolean) => {
     syncPausedRef.current = paused;
   }, []);
