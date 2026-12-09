@@ -19,13 +19,14 @@ RUN python -m pip install --upgrade pip && \
 # Copy only the FastAPI application; frontend assets are built/deployed separately.
 COPY backend/app/ /app/app/
 
-# Create writable runtime directories and run as an unprivileged user.
+# Create runtime directories and the unprivileged application user.
 RUN mkdir -p /app/data /app/uploads && \
-    useradd --system --uid 10001 --create-home --home-dir /home/batchnotes batchnotes && \
-    chown -R batchnotes:batchnotes /app
+    useradd --system --uid 10001 --create-home --home-dir /home/batchnotes batchnotes
 
 # Fail the image build early if imports or application initialization are broken.
-RUN python -c "from app.main import app; print('BatchNotes FastAPI import OK:', app.title)"
+# Importing app.main initializes SQLite, so do the ownership change AFTER this step.
+RUN python -c "from app.main import app; print('BatchNotes FastAPI import OK:', app.title)" && \
+    chown -R batchnotes:batchnotes /app
 
 USER batchnotes
 
