@@ -8,7 +8,7 @@ import { useAuth } from "@/components/AuthContext";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { CoverageBarList, PageEnter, StatTile } from "@/components/WorkspaceMotion";
-import { fetchNotes, fetchStats, fetchSubjects } from "@/lib/api";
+import { fetchNotes, fetchStats, fetchSubjects, getCachedNotes, getCachedStats } from "@/lib/api";
 import { AI_STATUSES, SECTIONS, type NoteContribution, type NoteStats, type Subject } from "@/lib/subjects";
 import { categoryToneClasses, cn, formatDate } from "@/lib/utils";
 
@@ -22,7 +22,16 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!user) return;
-    Promise.all([fetchStats(), fetchSubjects(), fetchNotes()]).then(([s, subs, notesRes]) => {
+    const cachedStats = getCachedStats(user.id);
+    if (cachedStats) setStats(cachedStats.stats);
+    const cachedNotes = getCachedNotes({}, user.id);
+    if (cachedNotes) setRecent(cachedNotes.notes.slice(0, 4));
+
+    Promise.all([
+      fetchStats({ forceRefresh: Boolean(cachedStats?.needsRefresh), userId: user.id }),
+      fetchSubjects(),
+      fetchNotes({}, { forceRefresh: Boolean(cachedNotes?.needsRefresh), userId: user.id }),
+    ]).then(([s, subs, notesRes]) => {
       if (s) setStats(s);
       setSubjects(subs);
       if (notesRes.ok) setRecent(notesRes.notes.slice(0, 4));

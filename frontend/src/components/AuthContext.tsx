@@ -2,7 +2,7 @@
 
 import { onAuthStateChanged, signOut as fbSignOut, type User } from "firebase/auth";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { fetchMe } from "@/lib/api";
+import { clearAllApiCaches, fetchMe } from "@/lib/api";
 import { auth } from "@/lib/firebase";
 import { SECTIONS, type StudentProfile } from "@/lib/subjects";
 
@@ -41,13 +41,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [backendError, setBackendError] = useState<string | null>(null);
   const syncPausedRef = useRef(false);
   const syncSequenceRef = useRef(0);
+  const lastUidRef = useRef<string | null>(null);
 
   const loadProfile = useCallback(async (fbUser: User | null): Promise<ProfileSyncResult> => {
     if (!fbUser) {
+      lastUidRef.current = null;
       setUser(null);
       setBackendError(null);
       return { user: null, error: null };
     }
+    if (lastUidRef.current && lastUidRef.current !== fbUser.uid) {
+      clearAllApiCaches();
+    }
+    lastUidRef.current = fbUser.uid;
     const res = await fetchMe(fbUser);
     if (res.ok) {
       setUser(res.user);
@@ -115,6 +121,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [syncProfile]);
 
   const signOut = useCallback(async () => {
+    clearAllApiCaches();
+    lastUidRef.current = null;
     if (auth) await fbSignOut(auth);
     setFirebaseUser(null);
     setUser(null);

@@ -9,7 +9,7 @@ import { useAuth } from "@/components/AuthContext";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { AnimatedCategoryTabs, PageEnter } from "@/components/WorkspaceMotion";
-import { fetchNotes, fetchStats, fetchSubjects } from "@/lib/api";
+import { fetchNotes, fetchStats, fetchSubjects, getCachedNotes, getCachedStats } from "@/lib/api";
 import type { NoteContribution, NoteStats, Subject } from "@/lib/subjects";
 import { categoryToneClasses, cn } from "@/lib/utils";
 
@@ -26,7 +26,13 @@ function SubjectsContent() {
 
   useEffect(() => {
     if (!user) return;
-    Promise.all([fetchSubjects(), fetchStats()]).then(([subs, st]) => {
+    const cachedStats = getCachedStats(user.id);
+    if (cachedStats) setStats(cachedStats.stats);
+
+    Promise.all([
+      fetchSubjects(),
+      fetchStats({ forceRefresh: Boolean(cachedStats?.needsRefresh), userId: user.id }),
+    ]).then(([subs, st]) => {
       setSubjects(subs);
       if (st) setStats(st);
       setActiveSubjectId((prev) => {
@@ -38,7 +44,12 @@ function SubjectsContent() {
 
   useEffect(() => {
     if (!user || !activeSubjectId) return;
-    fetchNotes({ subjectId: activeSubjectId }).then((res) => {
+    const cachedSubNotes = getCachedNotes({ subjectId: activeSubjectId }, user.id);
+    if (cachedSubNotes) setSubjectNotes(cachedSubNotes.notes);
+    fetchNotes(
+      { subjectId: activeSubjectId },
+      { forceRefresh: Boolean(cachedSubNotes?.needsRefresh), userId: user.id },
+    ).then((res) => {
       if (res.ok) setSubjectNotes(res.notes);
     });
   }, [user, activeSubjectId]);

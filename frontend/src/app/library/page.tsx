@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Download, Eye, Pencil, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import { Download, Eye, Pencil, RefreshCw, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -14,9 +14,9 @@ import { SubjectSelect } from "@/components/SubjectSelect";
 import { useToast } from "@/components/ToastProvider";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { PageEnter } from "@/components/WorkspaceMotion";
-import { deleteNote, downloadPdf, fetchNotes, fetchSubjects, updateNote } from "@/lib/api";
+import { deleteNote, downloadPdf, fetchNotes, fetchSubjects, getCachedNotes, updateNote } from "@/lib/api";
 import { AI_STATUSES, SECTIONS, type NoteContribution, type Subject } from "@/lib/subjects";
-import { formatDate, formatFileSize } from "@/lib/utils";
+import { cn, formatDate, formatFileSize } from "@/lib/utils";
 
 function LibraryContent() {
   const { user } = useAuth();
@@ -24,8 +24,8 @@ function LibraryContent() {
   const searchParams = useSearchParams();
 
   const [subjects, setSubjects] = useState<Subject[]>([]);
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [query, setQuery] = useState(searchParams.get("query") || "");
+  const [debouncedQuery, setDebouncedQuery] = useState(searchParams.get("query") || "");
   const [subjectId, setSubjectId] = useState(searchParams.get("subject") || "");
   const [section, setSection] = useState(searchParams.get("section") || "");
   const [aiStatus, setAiStatus] = useState(searchParams.get("aiStatus") || "");
@@ -34,6 +34,7 @@ function LibraryContent() {
 
   const [notes, setNotes] = useState<NoteContribution[]>([]);
   const [loadingList, setLoadingList] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [previewNote, setPreviewNote] = useState<NoteContribution | null>(null);
   const [editTarget, setEditTarget] = useState<NoteContribution | null>(null);
   const [editTopic, setEditTopic] = useState("");
@@ -46,39 +47,99 @@ function LibraryContent() {
   const [deleting, setDeleting] = useState(false);
 
   const seqRef = useRef(0);
+  const lastWrittenQueryRef = useRef<string | null>(null);
 
   useEffect(() => {
     fetchSubjects().then(setSubjects);
   }, []);
+
+  // Sync external URL navigation changes (e.g. Dashboard "Pending" link or clicking Library while filtered)
+  const spString = searchParams.toString();
+  useEffect(() => {
+    if (lastWrittenQueryRef.current !== null && spString === lastWrittenQueryRef.current) {
+      return;
+    }
+    const nextQ = searchParams.get("query") || "";
+    setQuery(nextQ);
+    setDebouncedQuery(nextQ);
+    setSubjectId(searchParams.get("subject") || "");
+    setSection(searchParams.get("section") || "");
+    setAiStatus(searchParams.get("aiStatus") || "");
+    setModuleNum(searchParams.get("module") || "");
+    setOnlyMine(searchParams.get("mine") === "1");
+    lastWrittenQueryRef.current = spString;
+  }, [spString, searchParams]);
+
+  // Keep active Library filters reflected in the URL so a browser page refresh (F5) preserves view + refreshes cleanly
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams();
+    if (debouncedQuery.trim()) params.set("query", debouncedQuery.trim());
+    if (subjectId) params.set("subject", subjectId);
+    if (section) params.set("section", section);
+    if (aiStatus) params.set("aiStatus", aiStatus);
+    if (moduleNum) params.set("module", moduleNum);
+    if (onlyMine) params.set("mine", "1");
+    const qs = params.toString();
+    lastWrittenQueryRef.current = qs;
+    const targetUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+    if (window.location.pathname + window.location.search !== targetUrl) {
+      window.history.replaceState(null, "", targetUrl);
+    }
+  }, [debouncedQuery, subjectId, section, aiStatus, moduleNum, onlyMine]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query), 250);
     return () => clearTimeout(timer);
   }, [query]);
 
-  const loadNotes = useCallback(async () => {
-    if (!user) return;
-    const seq = ++seqRef.current;
-    setLoadingList(true);
-    const res = await fetchNotes({
-      query: debouncedQuery,
-      subjectId,
-      section,
-      aiStatus,
-      moduleNumber: moduleNum,
-      contributorId: onlyMine ? user.id : undefined,
-    });
-    if (seq !== seqRef.current) return;
-    setLoadingList(false);
-    if (res.ok) {
-      setNotes(res.notes);
-    } else {
-      showToast(res.error, "danger");
-    }
-  }, [user, debouncedQuery, subjectId, section, aiStatus, moduleNum, onlyMine, showToast]);
+  const loadNotes = useCallback(
+    async (forceRefresh = false) => {
+      if (!user) return;
+      const seq = ++seqRef.current;
+      const filters = {
+        query: debouncedQuery,
+        subjectId,
+        section,
+        aiStatus,
+        moduleNumber: moduleNum,
+        contributorId: onlyMine ? user.id : undefined,
+      };
+
+      const cached = getCachedNotes(filters, user.id);
+      if (cached) {
+        setNotes(cached.notes);
+        setLoadingList(false);
+        if (!forceRefresh && !cached.needsRefresh) {
+          setRefreshing(false);
+          return;
+        }
+        setRefreshing(true);
+      } else {
+        setLoadingList(true);
+        setRefreshing(false);
+      }
+
+      const res = await fetchNotes(filters, {
+        forceRefresh: forceRefresh || Boolean(cached?.needsRefresh),
+        userId: user.id,
+      });
+      if (seq !== seqRef.current) return;
+      setLoadingList(false);
+      setRefreshing(false);
+      if (res.ok) {
+        setNotes(res.notes);
+      } else if (!cached) {
+        showToast(res.error, "danger");
+      } else if (forceRefresh) {
+        showToast(`${res.error} Showing cached notes instead.`, "warning");
+      }
+    },
+    [user, debouncedQuery, subjectId, section, aiStatus, moduleNum, onlyMine, showToast],
+  );
 
   useEffect(() => {
-    loadNotes();
+    loadNotes(false);
   }, [loadNotes]);
 
   const selectedSubject = subjects.find((s) => s.id === subjectId);
@@ -123,7 +184,7 @@ function LibraryContent() {
     if (res.ok) {
       showToast("Note metadata updated in backend.", "success");
       setEditTarget(null);
-      loadNotes();
+      loadNotes(true);
     } else {
       showToast(res.error, "danger");
     }
@@ -137,7 +198,7 @@ function LibraryContent() {
     if (res.ok) {
       showToast("Contribution removed from server.", "success");
       setDeleteTarget(null);
-      loadNotes();
+      loadNotes(true);
     } else {
       showToast(res.error, "danger");
     }
@@ -146,16 +207,30 @@ function LibraryContent() {
   return (
     <AppShell title="Notes Library">
       <PageEnter className="space-y-6">
-        <div className="border-b border-border pb-5">
-          <AnimatedHeadline
-            as="h1"
-            scrollTriggered={false}
-            text="Notes Library"
-            className="font-display text-3xl font-bold text-fg"
-          />
-          <p className="mt-1 text-sm text-fg-muted">
-            Search and filter student-contributed PDFs across CSE 1–5 by course, module, and AI verification status.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
+          <div>
+            <AnimatedHeadline
+              as="h1"
+              scrollTriggered={false}
+              text="Notes Library"
+              className="font-display text-3xl font-bold text-fg"
+            />
+            <p className="mt-1 text-sm text-fg-muted">
+              Search and filter student-contributed PDFs across CSE 1–5 by course, module, and AI verification status.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={refreshing || loadingList}
+            onClick={() => loadNotes(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-bold text-fg shadow-xs transition-colors hover:bg-sunken disabled:opacity-60"
+          >
+            <RefreshCw
+              className={cn("size-3.5 text-primary", refreshing && "animate-spin motion-reduce:animate-none")}
+              aria-hidden="true"
+            />
+            <span>{refreshing ? "Refreshing…" : "Refresh"}</span>
+          </button>
         </div>
 
         <section className="rounded-xl border border-border bg-surface p-4 shadow-xs">
@@ -257,7 +332,11 @@ function LibraryContent() {
                     ))}
               </select>
               <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
-                {loadingList ? "Loading..." : `${notes.length} result${notes.length === 1 ? "" : "s"}`}
+                {loadingList
+                  ? "Loading..."
+                  : refreshing
+                    ? `${notes.length} cached · syncing…`
+                    : `${notes.length} result${notes.length === 1 ? "" : "s"}`}
               </span>
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 py-1 text-xs font-medium text-fg">
                 <input
