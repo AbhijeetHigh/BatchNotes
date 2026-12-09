@@ -96,11 +96,11 @@ def build_heuristic_review(note: dict, combined: str) -> dict:
     }
 
 
-async def _call_gemini(api_key: str, prompt: str) -> tuple[str | None, str | None]:
+async def _call_gemini(api_key: str, prompt: str, model: str = "gemini-3.8-flash") -> tuple[str | None, str | None]:
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
                 json={"contents": [{"parts": [{"text": prompt}]}]},
             )
@@ -132,7 +132,7 @@ async def _call_openai(api_key: str, prompt: str) -> tuple[str | None, str | Non
 
 async def _call_provider(settings: Settings, prompt: str) -> tuple[str | None, str | None, str]:
     if settings.gemini_api_key:
-        text, err = await _call_gemini(settings.gemini_api_key, prompt)
+        text, err = await _call_gemini(settings.gemini_api_key, prompt, settings.gemini_model)
         return text, err, "live-gemini-api"
     text, err = await _call_openai(settings.open_ai_api_key, prompt)
     return text, err, "live-openai-api"

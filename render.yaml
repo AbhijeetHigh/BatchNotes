@@ -11,7 +11,9 @@ services:
       - key: FIREBASE_PROJECT_ID
         value: batchnotes-c3d9f
       - key: CORS_ORIGINS
-        value: https://batch-notes.vercel.app
+        value: https://batch-notes.vercel.app,http://localhost:3000
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
       - key: GEMINI_API_KEY
         sync: false
       - key: OPENAI_API_KEY

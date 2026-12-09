@@ -152,6 +152,7 @@ def create_app(
             "ok": True,
             "liveAiConfigured": cfg.has_live_ai_key,
             "provider": cfg.ai_provider,
+            "model": cfg.gemini_model if cfg.ai_provider == "gemini" else cfg.ai_provider,
         }
 
     @app.get("/api/v1/auth/me")

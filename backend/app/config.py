@@ -15,6 +15,7 @@ class Settings:
     open_ai_api_key: str
     cors_origins: tuple[str, ...]
     max_upload_bytes: int = 25 * 1024 * 1024
+    gemini_model: str = "gemini-3.8-flash"
 
     @property
     def has_live_ai_key(self) -> bool:
@@ -44,4 +45,5 @@ class Settings:
             gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
             open_ai_api_key=os.getenv("OPENAI_API_KEY", "").strip(),
             cors_origins=origins,
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash",
         )
