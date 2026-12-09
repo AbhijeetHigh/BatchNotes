@@ -49,20 +49,16 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
     }
     setError("");
     setBusy(true);
-    setAuthSyncPaused(true);
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
-      // Redirect is more reliable than popups, which browsers/extensions often block.
+
+      // Redirect navigates away from this page. Do not call syncProfile here:
+      // the AuthProvider resolves getRedirectResult after Firebase returns to
+      // BatchNotes and then performs the authenticated /auth/me request.
       await signInWithRedirect(auth, provider);
-      const syncRes = await syncProfile();
-      if (syncRes.error) {
-        setError(syncRes.error);
-      }
     } catch (err) {
       setError(firebaseErrorMessage(err));
-    } finally {
-      setAuthSyncPaused(false);
       setBusy(false);
     }
   };
