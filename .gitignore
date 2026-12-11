@@ -15,3 +15,12 @@ frontend/tsconfig.tsbuildinfo
 !frontend/.env.example
 *.log
 /.hallmark
+
+#AI-pipeline
+.venv
+**/__pycache__
+*.pyc
+.vscode
+.pytest_cache
+.env
+test_pipeline.py
