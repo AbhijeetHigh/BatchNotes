@@ -1,0 +1,14 @@
+opencv-python-headless
+pymupdf
+numpy
+sentence-transformers
+spacy
+pytextrank
+keybert
+rapidfuzz
+pydantic>=2
+fastapi
+uvicorn
+python-multipart
+pytest
+google-genai
