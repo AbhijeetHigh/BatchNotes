@@ -31,5 +31,5 @@ def diagram_score(topic, descriptions, embedder):
 
 def decide(sem, kw):
     score = 0.7*sem + 0.3*kw
-    status ="verified" if score >= 0.45 else "mismatch" if score < 0.25 else "needs_review"
+    status ="verified" if score >= 0.45 else "needs_review" if score < 0.25 else "mismatch"
     return score,  status
