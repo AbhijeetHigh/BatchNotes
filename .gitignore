@@ -15,6 +15,7 @@ frontend/tsconfig.tsbuildinfo
 !frontend/.env.example
 *.log
 /.hallmark
+**/pytest.ini
 
 #AI-pipeline
 .venv
