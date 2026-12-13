@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { fetchPdfPreviewUrl } from "@/lib/api";
 import type { NoteContribution } from "@/lib/subjects";
 import { formatFileSize } from "@/lib/utils";
-import { useToast } from "./ToastProvider";
 
 interface PdfPreviewModalProps {
   note: NoteContribution | null;
@@ -14,7 +13,6 @@ interface PdfPreviewModalProps {
 
 /** Authenticated in-app PDF preview modal that loads from FastAPI without exposing tokens in URLs. */
 export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
-  const { showToast } = useToast();
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
