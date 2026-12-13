@@ -2,7 +2,6 @@
 
 import {
   CheckCircle2,
-  Download,
   Eye,
   FileText,
   Lock,
@@ -27,7 +26,6 @@ import { PageEnter } from "@/components/WorkspaceMotion";
 import {
   analyzeNote,
   deleteNote,
-  downloadPdf,
   fetchNotes,
   fetchStats,
   fetchSubjects,
@@ -285,17 +283,6 @@ function ContributeContent() {
                   >
                     <Eye className="size-3.5" aria-hidden="true" />
                     Preview PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await downloadPdf(uploaded.id, uploaded.fileName);
-                      if (!res.ok) showToast(res.error || "Download failed.", "danger");
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 font-medium text-fg hover:bg-sunken"
-                  >
-                    <Download className="size-3.5" aria-hidden="true" />
-                    Download Original
                   </button>
                   <Link
                     href={`/ai-desk?noteId=${encodeURIComponent(uploaded.id)}`}
@@ -560,17 +547,6 @@ function ContributeContent() {
                             >
                               <Eye className="size-3" aria-hidden="true" />
                               Preview
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const res = await downloadPdf(n.id, n.fileName);
-                                if (!res.ok) showToast(res.error || "Download failed.", "danger");
-                              }}
-                              className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 font-medium text-fg hover:bg-sunken"
-                            >
-                              <Download className="size-3" aria-hidden="true" />
-                              PDF
                             </button>
                           </>
                         )}

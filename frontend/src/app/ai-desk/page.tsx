@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Download, FileDown, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -13,8 +13,6 @@ import { AnimatedHeadline } from "@/components/TypeMotion";
 import { AnimatedCategoryTabs, PageEnter } from "@/components/WorkspaceMotion";
 import {
   analyzeNote,
-  downloadPdf,
-  downloadModulePdf,
   fetchNoteById,
   fetchNotes,
   fetchSubjects,
@@ -294,19 +292,7 @@ function AiDeskContent() {
                             {selectedNote.aiReview.sourcePreview}
                           </p>
                         </div>
-                        {selectedNote.hasFileOnDisk && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const res = await downloadPdf(selectedNote.id, selectedNote.fileName);
-                              if (!res.ok) showToast(res.error || "Download failed.", "danger");
-                            }}
-                            className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-sunken"
-                          >
-                            <Download className="size-3.5" aria-hidden="true" />
-                            Download Original PDF
-                          </button>
-                        )}
+
                       </div>
 
                       <div className="flex flex-col justify-between rounded-xl border border-indigo/25 bg-surface p-4 shadow-xs">
@@ -431,17 +417,6 @@ function AiDeskContent() {
                   <span className="rounded-full border border-indigo/25 bg-indigo-soft px-2.5 py-0.5 font-mono text-xs font-medium text-indigo">
                     {synthOutput.mode}
                   </span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const result = await downloadModulePdf(synthOutput.documentId, synthOutput.fileName);
-                      if (!result.ok) showToast(result.error || "PDF download failed.", "danger");
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-on-primary"
-                  >
-                    <FileDown className="size-3.5" aria-hidden="true" />
-                    Download Final PDF
-                  </button>
                   <button
                     type="button"
                     onClick={() =>
