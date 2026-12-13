@@ -20,7 +20,7 @@ import {
   synthesizeModule,
 } from "@/lib/api";
 import type { NoteContribution, Subject } from "@/lib/subjects";
-import { downloadBlob, formatDate, formatFileSize } from "@/lib/utils";
+import { formatDate, formatFileSize } from "@/lib/utils";
 
 function AiDeskContent() {
   const { user } = useAuth();
@@ -123,32 +123,6 @@ function AiDeskContent() {
       documentId: res.document.id,
       fileName: res.document.fileName,
     });
-  };
-
-  const downloadAiNote = () => {
-    if (!selectedNote?.aiReview) return;
-    const slug = selectedNote.topic.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-    const md = [
-      `# ${selectedNote.topic}`,
-      "",
-      `- **Subject:** ${selectedNote.subjectName} (${selectedNote.subjectCode})`,
-      `- **Module:** ${selectedNote.moduleNumber} — ${selectedNote.moduleTitle}`,
-      `- **Contributor:** ${selectedNote.contributorName} (${selectedNote.contributorSection})`,
-      `- **AI Status:** ${selectedNote.aiStatus}`,
-      "",
-      "## Summary",
-      selectedNote.aiReview.summary || "",
-      "",
-      "## Rectification / Notes",
-      selectedNote.aiReview.rectificationNote || "",
-      "",
-      selectedNote.aiReview.synthesizedTopicNote
-        ? `## Study Note\n${selectedNote.aiReview.synthesizedTopicNote}\n`
-        : "",
-      "## References",
-      ...(selectedNote.aiReview.references || []).map((r) => `- ${r}`),
-    ].join("\n");
-    downloadBlob(md, `${slug}-ai-verified.md`, "text/markdown;charset=utf-8");
   };
 
   return (
@@ -328,14 +302,7 @@ function AiDeskContent() {
                             <Sparkles className="size-3.5" aria-hidden="true" />
                             {analyzing ? "Analyzing..." : "Re-run Analysis"}
                           </button>
-                          <button
-                            type="button"
-                            onClick={downloadAiNote}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-on-primary"
-                          >
-                            <FileDown className="size-3.5" aria-hidden="true" />
-                            Download AI Note (.md)
-                          </button>
+                          
                         </div>
                       </div>
                     </div>
@@ -417,19 +384,7 @@ function AiDeskContent() {
                   <span className="rounded-full border border-indigo/25 bg-indigo-soft px-2.5 py-0.5 font-mono text-xs font-medium text-indigo">
                     {synthOutput.mode}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      downloadBlob(
-                        synthOutput.markdown,
-                        `${synthOutput.subjectId}-module-${synthOutput.moduleNumber}-guide.md`,
-                        "text/markdown;charset=utf-8",
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg"
-                  >
-                    Download Source (.md)
-                  </button>
+                  
                 </div>
               </div>
               <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-bg p-4 font-mono text-xs leading-relaxed text-fg">
