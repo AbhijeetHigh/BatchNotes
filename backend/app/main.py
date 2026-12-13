@@ -558,7 +558,13 @@ def create_app(
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
-            headers={"Content-Disposition": download_filename_header(row["file_name"], inline)},
+            headers={
+                "Content-Disposition": download_filename_header(row["file_name"], inline=True),
+                "Cache-Control": "private, no-store, max-age=0",
+                "Pragma": "no-cache",
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
+            },
         )
 
     @app.delete("/api/v1/notes/{note_id}")

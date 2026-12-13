@@ -1,11 +1,10 @@
 "use client";
 
-import { Download, ExternalLink, Loader2, X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { downloadPdf, fetchPdfPreviewUrl } from "@/lib/api";
+import { fetchPdfPreviewUrl } from "@/lib/api";
 import type { NoteContribution } from "@/lib/subjects";
 import { formatFileSize } from "@/lib/utils";
-import { useToast } from "./ToastProvider";
 
 interface PdfPreviewModalProps {
   note: NoteContribution | null;
@@ -14,7 +13,6 @@ interface PdfPreviewModalProps {
 
 /** Authenticated in-app PDF preview modal that loads from FastAPI without exposing tokens in URLs. */
 export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
-  const { showToast } = useToast();
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -56,9 +54,18 @@ export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
     if (!note) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      if ((e.ctrlKey || e.metaKey) && ["s", "p", "u"].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("contextmenu", onContextMenu);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("contextmenu", onContextMenu);
+    };
   }, [note, onClose]);
 
   if (!note) return null;
@@ -85,28 +92,9 @@ export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {blobUrl && (
-              <a
-                href={blobUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-sunken"
-              >
-                <ExternalLink className="size-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Open Tab</span>
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await downloadPdf(note.id, note.fileName);
-                if (!res.ok) showToast(res.error || "Download failed.", "danger");
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-on-primary hover:opacity-90"
-            >
-              <Download className="size-3.5" aria-hidden="true" />
-              Download
-            </button>
+            <span className="rounded-full border border-border bg-sunken px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-fg-muted">
+              View only
+            </span>
             <button
               type="button"
               onClick={onClose}
@@ -127,23 +115,24 @@ export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
           ) : error ? (
             <div className="flex h-full flex-col items-center justify-center p-6 text-center">
               <p className="text-sm font-bold text-danger">{error}</p>
-              <button
-                type="button"
-                onClick={async () => {
-                  const res = await downloadPdf(note.id, note.fileName);
-                  if (!res.ok) showToast(res.error || "Download failed.", "danger");
-                }}
-                className="mt-3 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary"
-              >
-                Download PDF Instead
-              </button>
+
             </div>
           ) : blobUrl ? (
-            <iframe
-              src={blobUrl}
-              title={`PDF Preview: ${note.topic}`}
-              className="h-full w-full border-0"
-            />
+            <div className="relative h-full w-full overflow-hidden" onContextMenu={(e) => e.preventDefault()}>
+              <iframe
+                src={`${blobUrl}#toolbar=0&navpanes=0`}
+                title={`View-only PDF: ${note.topic}`}
+                className="h-full w-full border-0"
+                referrerPolicy="no-referrer"
+              />
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 grid grid-cols-2 grid-rows-3 overflow-hidden opacity-[0.13]">
+                {Array.from({ length: 6 }, (_, index) => (
+                  <div key={index} className="flex items-center justify-center -rotate-[28deg] whitespace-nowrap text-xs font-black tracking-widest text-slate-900">
+                    BATCHNOTES · VIEW ONLY · {note.id}
+                  </div>
+                ))}
+              </div>
+            </div>
           ) : null}
         </div>
       </div>
