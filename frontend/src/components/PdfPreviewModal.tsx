@@ -128,7 +128,7 @@ export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
               <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 grid grid-cols-2 grid-rows-3 overflow-hidden opacity-[0.13]">
                 {Array.from({ length: 6 }, (_, index) => (
                   <div key={index} className="flex items-center justify-center -rotate-[28deg] whitespace-nowrap text-xs font-black tracking-widest text-slate-900">
-                    BATCHNOTES · VIEW ONLY · ${note.contributorStudentId || note.contributorSection || note.id}
+                    BATCHNOTES · VIEW ONLY · {note.contributorStudentId || note.contributorSection || note.id}
                   </div>
                 ))}
               </div>
