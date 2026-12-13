@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Download, Eye, Pencil, RefreshCw, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import { Eye, Pencil, RefreshCw, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -14,7 +14,7 @@ import { SubjectSelect } from "@/components/SubjectSelect";
 import { useToast } from "@/components/ToastProvider";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { PageEnter } from "@/components/WorkspaceMotion";
-import { deleteNote, downloadPdf, fetchNotes, fetchSubjects, getCachedNotes, updateNote } from "@/lib/api";
+import { deleteNote, fetchNotes, fetchSubjects, getCachedNotes, updateNote } from "@/lib/api";
 import { AI_STATUSES, SECTIONS, type NoteContribution, type Subject } from "@/lib/subjects";
 import { cn, formatDate, formatFileSize } from "@/lib/utils";
 
@@ -446,17 +446,6 @@ function LibraryContent() {
                             >
                               <Eye className="size-3.5" aria-hidden="true" />
                               Preview
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const res = await downloadPdf(n.id, n.fileName);
-                                if (!res.ok) showToast(res.error || "Download failed.", "danger");
-                              }}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg hover:bg-sunken"
-                            >
-                              <Download className="size-3.5" aria-hidden="true" />
-                              Download PDF
                             </button>
                           </>
                         )}

@@ -539,10 +539,9 @@ def create_app(
 
         return {"ok": True, "note": db.note_row_to_dict(updated, include_extracted_text=True)}
 
-    @app.get("/api/v1/notes/{note_id}/download")
-    async def download_note(
+    @app.get("/api/v1/notes/{note_id}/preview")
+    async def preview_note(
         note_id: str,
-        inline: bool = Query(default=False),
         user: dict = Depends(require_user),
     ) -> Response:
         with db.connect() as conn:
@@ -807,26 +806,6 @@ def create_app(
             )
             updated = conn.execute("SELECT * FROM module_documents WHERE id = ?", (document_id,)).fetchone()
         return {"ok": True, "document": db.module_document_row_to_dict(updated)}
-
-    @app.get("/api/v1/module-documents/{document_id}/download")
-    async def download_module_document(document_id: str, user: dict = Depends(require_user)) -> Response:
-        with db.connect() as conn:
-            row = conn.execute("SELECT * FROM module_documents WHERE id = ?", (document_id,)).fetchone()
-        if not row or (user.get("role") == "teacher" and not _teacher_can_access(user, row["subject_id"])):
-            raise HTTPException(status_code=404, detail="Generated module document not found.")
-        if user.get("role") != "teacher" and row["status"] != "published":
-            raise HTTPException(status_code=404, detail="Published module document not found.")
-        try:
-            pdf_bytes = await asyncio.to_thread(read_note_pdf, cfg, row["storage_rel_path"])
-        except Exception:
-            raise HTTPException(status_code=502, detail="Generated PDF storage is temporarily unavailable.")
-        if pdf_bytes is None:
-            raise HTTPException(status_code=404, detail="Generated PDF file not found in storage.")
-        return Response(
-            content=pdf_bytes,
-            media_type="application/pdf",
-            headers={"Content-Disposition": download_filename_header(row["file_name"])},
-        )
 
     return app
 
