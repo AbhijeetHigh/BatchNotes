@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { BookOpen, Download, FileText, Layers, Sparkles } from "lucide-react";
+import { BookOpen, FileText, Layers, Sparkles } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { StatusBadge } from "@/components/StatusBadge";
-import { downloadModulePdf, fetchModuleDocuments, fetchNotes, fetchSubjects, updateModuleDocumentStatus } from "@/lib/api";
+import { fetchModuleDocuments, fetchNotes, fetchSubjects, updateModuleDocumentStatus } from "@/lib/api";
 import type { ModuleDocument, NoteContribution, Subject } from "@/lib/subjects";
 import { formatDate } from "@/lib/utils";
 import { useToast } from "@/components/ToastProvider";
@@ -138,12 +138,6 @@ export function TeacherDashboard() {
               <p className="mt-1 text-xs capitalize text-fg-subtle">Status: {document.status}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={async () => {
-                const result = await downloadModulePdf(document.id, document.fileName);
-                if (!result.ok) showToast(result.error || "PDF download failed.", "danger");
-              }} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-fg hover:bg-sunken">
-                <Download className="size-3.5" /> Download PDF
-              </button>
               {document.status !== "published" && (
                 <button type="button" disabled={busyDocumentId === document.id} onClick={() => handleDocumentStatus(document, "published")} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-on-primary disabled:opacity-50">
                   Publish
