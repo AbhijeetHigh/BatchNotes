@@ -292,8 +292,7 @@ function AiDeskContent() {
                             {selectedNote.aiReview.sourcePreview}
                           </p>
                         </div>
-                        {selectedNote.hasFileOnDisk && (
-                        )}
+
                       </div>
 
                       <div className="flex flex-col justify-between rounded-xl border border-indigo/25 bg-surface p-4 shadow-xs">
