@@ -7,7 +7,6 @@ import {
   type StudentProfile,
   type Subject,
 } from "./subjects";
-import { downloadBlob } from "./utils";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "https://batchnotes-1.onrender.com/api/v1").replace(/\/$/, "");
 
@@ -502,17 +501,10 @@ async function fetchAuthorizedBlob(
   return { ok: false, error: "Authentication expired. Please sign in again." };
 }
 
-export async function downloadPdf(noteId: string, fileName: string): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetchAuthorizedBlob(`/notes/${encodeURIComponent(noteId)}/download`);
-  if (!res.ok) return res;
-  downloadBlob(res.blob, fileName || "batchnotes.pdf");
-  return { ok: true };
-}
-
 export async function fetchPdfPreviewUrl(
   noteId: string,
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
-  const res = await fetchAuthorizedBlob(`/notes/${encodeURIComponent(noteId)}/download?inline=true`);
+  const res = await fetchAuthorizedBlob(`/notes/${encodeURIComponent(noteId)}/preview`);
   if (!res.ok) return res;
   const pdfBlob = res.blob.type === "application/pdf" ? res.blob : new Blob([res.blob], { type: "application/pdf" });
   return { ok: true, url: URL.createObjectURL(pdfBlob) };
@@ -536,13 +528,6 @@ export async function updateModuleDocumentStatus(documentId: string, status: "pu
     method: "PATCH",
     body: JSON.stringify({ status }),
   });
-}
-
-export async function downloadModulePdf(documentId: string, fileName: string): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetchAuthorizedBlob(`/module-documents/${encodeURIComponent(documentId)}/download`);
-  if (!res.ok) return res;
-  downloadBlob(res.blob, fileName || "batchnotes-module-notes.pdf");
-  return { ok: true };
 }
 
 export async function synthesizeModule(subjectId: string, moduleNumber: number) {
