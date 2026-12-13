@@ -6,11 +6,10 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { TeacherDashboard } from "@/components/TeacherDashboard";
 import { useAuth } from "@/components/AuthContext";
-import { useToast } from "@/components/ToastProvider";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { CoverageBarList, PageEnter, StatTile } from "@/components/WorkspaceMotion";
-import { downloadModulePdf, fetchModuleDocuments, fetchNotes, fetchStats, fetchSubjects, getCachedNotes, getCachedStats } from "@/lib/api";
+import { fetchModuleDocuments, fetchNotes, fetchStats, fetchSubjects, getCachedNotes, getCachedStats } from "@/lib/api";
 import { AI_STATUSES, SECTIONS, type ModuleDocument, type NoteContribution, type NoteStats, type Subject } from "@/lib/subjects";
 import { categoryToneClasses, cn, formatDate } from "@/lib/utils";
 
@@ -18,7 +17,6 @@ const SECTION_BAR_TONES = ["primary", "teal", "indigo", "accent", "success"] as 
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { showToast } = useToast();
   const [stats, setStats] = useState<NoteStats | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [recent, setRecent] = useState<NoteContribution[]>([]);
@@ -140,12 +138,7 @@ export default function DashboardPage() {
                     <p className="mt-1 truncate text-xs text-fg-muted">{document.moduleTitle}</p>
                     <p className="mt-1 text-xs text-fg-subtle">{document.contributionCount} contributions merged</p>
                   </div>
-                  <button type="button" onClick={async () => {
-                    const result = await downloadModulePdf(document.id, document.fileName);
-                    if (!result.ok) showToast(result.error || "Could not download the PDF.", "danger");
-                  }} className="shrink-0 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-on-primary">
-                    Download PDF
-                  </button>
+                  <span className="shrink-0 rounded-lg border border-border bg-sunken px-3 py-2 text-xs font-semibold text-fg-muted">View in BatchNotes only</span>
                 </div>
               ))}
             </div>
