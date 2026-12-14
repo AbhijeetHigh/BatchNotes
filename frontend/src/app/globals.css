@@ -53,11 +53,11 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-hairline: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  --dark-bg: #090f1d;
-  --dark-chrome: #0e1729;
-  --dark-surface: #121d33;
-  --dark-sunken: #1a2844;
-  --dark-raised: #1e2e4d;
+  --dark-bg: #071923;
+  --dark-chrome: #0a202a;
+  --dark-surface: #102832;
+  --dark-sunken: #0b222b;
+  --dark-raised: #16343d;
   --dark-fg: #f3f6fb;
   --dark-fg-muted: #c2d0e2;
   --dark-fg-subtle: #8fa3bd;
@@ -75,8 +75,8 @@
   --dark-indigo: #a5b4fc;
   --dark-indigo-soft: rgba(165, 180, 252, 0.16);
 
-  --dark-border: #273752;
-  --dark-border-strong: #405576;
+  --dark-border: #24434b;
+  --dark-border-strong: #3a6268;
 
   --dark-success: #4ade80;
   --dark-success-soft: rgba(74, 222, 128, 0.14);
@@ -97,6 +97,16 @@
   --dark-backdrop: rgba(4, 9, 20, 0.74);
   --dark-shadow-card: 0 2px 6px rgba(2, 6, 17, 0.42);
   --dark-shadow-overlay: 0 22px 48px -10px rgba(2, 6, 17, 0.65);
+}
+
+/* Dark-only sea-green / ink-blue duotone. The light theme remains untouched. */
+.dark :is(.min-h-screen.bg-bg, .flex.min-h-screen.bg-bg) {
+  background-color: var(--dark-bg);
+  background-image:
+    radial-gradient(ellipse at 78% 46%, rgba(13, 112, 105, 0.42) 0%, transparent 54%),
+    radial-gradient(ellipse at 18% 12%, rgba(12, 70, 83, 0.24) 0%, transparent 48%),
+    linear-gradient(115deg, #061923 0%, #082a34 48%, #073f40 100%);
+  background-attachment: fixed;
 }
 
 .dark {
