@@ -1,8 +1,13 @@
+from collections import defaultdict
 from datetime import datetime, timezone
 import asyncio
 import json
+import logging
 import re
 import secrets
+import threading
+import time
+from typing import Awaitable, Callable
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -11,7 +16,16 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from .ai import analyze_note_content, build_combined_source, build_heuristic_review, ocr_pdf_bytes, synthesize_module_notes
-from .auth import FirebaseVerifier, extract_provider, needs_profile_completion
+from .auth import (
+    FirebaseDeletionConfigError,
+    FirebaseDeletionError,
+    FirebaseVerifier,
+    delete_firebase_user,
+    extract_provider,
+    has_firebase_delete_config,
+    is_fresh_auth,
+    needs_profile_completion,
+)
 from .config import Settings
 from .db import Database
 from .pdf_utils import extract_pdf_text, read_upload_limited, render_markdown_pdf, validate_pdf_upload
@@ -47,6 +61,32 @@ class ModuleDocumentReviewBody(BaseModel):
     status: str = ""
 
 
+privacy_logger = logging.getLogger("batchnotes.privacy")
+FirebaseDeleter = Callable[[Settings, str, str], Awaitable[None]]
+
+
+class _SlidingWindowRateLimiter:
+    """Thread-safe in-memory per-key sliding-window rate limiter."""
+
+    def __init__(self, max_requests: int, window_seconds: int) -> None:
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._lock = threading.Lock()
+        self._hits: dict[str, list[float]] = defaultdict(list)
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        with self._lock:
+            recent = [ts for ts in self._hits[key] if ts > cutoff]
+            if len(recent) >= self.max_requests:
+                self._hits[key] = recent
+                return False
+            recent.append(now)
+            self._hits[key] = recent
+            return True
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -70,12 +110,17 @@ def _looks_like_plausible_name(value: str) -> bool:
 def create_app(
     settings: Settings | None = None,
     verifier: FirebaseVerifier | None = None,
+    firebase_deleter: FirebaseDeleter | None = None,
 ) -> FastAPI:
     cfg = settings or Settings.from_env()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     cfg.uploads_dir.mkdir(parents=True, exist_ok=True)
     db = Database(cfg.data_dir, cfg.database_url)
     fb_verifier = verifier or FirebaseVerifier(cfg.firebase_project_id)
+    delete_rate_limiter = _SlidingWindowRateLimiter(
+        max_requests=cfg.account_delete_rate_limit,
+        window_seconds=cfg.account_delete_rate_window_seconds,
+    )
 
     app = FastAPI(title="BatchNotes API", version="2.0.0")
     app.state.database = db
@@ -99,7 +144,10 @@ def create_app(
         detail = f"{field}: {msg}" if field else str(msg)
         return JSONResponse(status_code=400, content={"ok": False, "error": detail})
 
-    def require_user(request: Request) -> dict:
+    def _authenticate_request(
+        request: Request,
+        auto_provision_teacher: bool = True,
+    ) -> tuple[dict, dict, str]:
         auth = request.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
             raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")
@@ -136,7 +184,7 @@ def create_app(
                     (role, name, name, email, email, now, uid),
                 )
                 row = conn.execute("SELECT * FROM students WHERE id = ?", (uid,)).fetchone()
-            elif role == "teacher":
+            elif role == "teacher" and auto_provision_teacher:
                 conn.execute(
                     """
                     INSERT INTO students (id, provider, full_name, email, role, student_id, section, profile_completed, created_at, updated_at)
@@ -155,9 +203,9 @@ def create_app(
                 account["email"] = email
             if not account["fullName"] and name:
                 account["fullName"] = name
-            return account
+            return claims, account, token
 
-        return {
+        return claims, {
             "id": uid,
             "provider": extract_provider(claims),
             "fullName": name,
@@ -165,10 +213,13 @@ def create_app(
             "role": role,
             "studentId": "",
             "section": "",
-            "profileCompleted": False,
+            "profileCompleted": role == "teacher",
             "createdAt": "",
             "updatedAt": "",
-        }
+        }, token
+
+    def require_user(request: Request) -> dict:
+        return _authenticate_request(request, auto_provision_teacher=True)[1]
 
     def _teacher_assignments(user: dict) -> list[dict]:
         """Faculty-domain accounts can access every subject and section; no named roster is required."""
@@ -298,6 +349,139 @@ def create_app(
 
         updated = db.student_row_to_dict(row)
         return {"ok": True, "user": updated, "needsProfileCompletion": False}
+
+    @app.delete("/api/v1/account")
+    async def delete_account(request: Request) -> dict:
+        claims, user, raw_token = _authenticate_request(request, auto_provision_teacher=False)
+        fresh, err_status, err_msg = is_fresh_auth(claims, cfg.reauth_max_age_seconds)
+        if not fresh:
+            raise HTTPException(status_code=err_status, detail=err_msg)
+
+        uid = user["id"]
+        if not delete_rate_limiter.allow(uid):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many account deletion requests. Please wait a minute before trying again.",
+            )
+
+        deleter = firebase_deleter or delete_firebase_user
+        if firebase_deleter is None and not has_firebase_delete_config(cfg):
+            raise HTTPException(
+                status_code=503,
+                detail="Account deletion is not configured on the server.",
+            )
+
+        now = _now_iso()
+        with db.connect() as conn:
+            note_rows = conn.execute(
+                "SELECT id, storage_rel_path FROM notes WHERE contributor_id = ?",
+                (uid,),
+            ).fetchall()
+            queued_rows = conn.execute(
+                "SELECT id, storage_rel_path FROM storage_cleanup_jobs WHERE user_id = ?",
+                (uid,),
+            ).fetchall()
+            conn.execute("DELETE FROM notes WHERE contributor_id = ?", (uid,))
+            conn.execute("DELETE FROM faculty_assignments WHERE faculty_id = ?", (uid,))
+            conn.execute(
+                """
+                UPDATE module_documents
+                SET generated_by = CASE WHEN generated_by = ? THEN '' ELSE generated_by END,
+                    reviewed_by = CASE WHEN reviewed_by = ? THEN '' ELSE reviewed_by END
+                WHERE generated_by = ? OR reviewed_by = ?
+                """,
+                (uid, uid, uid, uid),
+            )
+
+        existing_jobs = {
+            row["storage_rel_path"]: row["id"]
+            for row in queued_rows
+            if row["storage_rel_path"]
+        }
+        note_paths = [
+            row["storage_rel_path"]
+            for row in note_rows
+            if row["storage_rel_path"]
+        ]
+        target_paths = list(dict.fromkeys([*existing_jobs.keys(), *note_paths]))
+
+        succeeded_job_ids: list[str] = []
+        failed_paths: list[tuple[str, str]] = []
+        deleted_files_count = 0
+
+        for rel_path in target_paths:
+            try:
+                await asyncio.to_thread(delete_note_pdf, cfg, rel_path)
+                deleted_files_count += 1
+                if rel_path in existing_jobs:
+                    succeeded_job_ids.append(existing_jobs[rel_path])
+            except Exception as exc:
+                failed_paths.append((rel_path, type(exc).__name__))
+
+        if succeeded_job_ids or failed_paths:
+            with db.connect() as conn:
+                for job_id in succeeded_job_ids:
+                    conn.execute("DELETE FROM storage_cleanup_jobs WHERE id = ?", (job_id,))
+                for rel_path, err_name in failed_paths:
+                    if rel_path in existing_jobs:
+                        conn.execute(
+                            """
+                            UPDATE storage_cleanup_jobs
+                            SET attempts = attempts + 1, last_error = ?, updated_at = ?
+                            WHERE id = ?
+                            """,
+                            (err_name, now, existing_jobs[rel_path]),
+                        )
+                    else:
+                        job_id = f"cleanup_{int(datetime.now(timezone.utc).timestamp() * 1000)}_{secrets.token_hex(4)}"
+                        conn.execute(
+                            """
+                            INSERT INTO storage_cleanup_jobs
+                                (id, user_id, storage_rel_path, attempts, last_error, created_at, updated_at)
+                            VALUES (?, ?, ?, 1, ?, ?, ?)
+                            """,
+                            (job_id, uid, rel_path, err_name, now, now),
+                        )
+
+        if failed_paths:
+            privacy_logger.warning(
+                "account_deletion outcome=storage_cleanup_queued failed_files=%d",
+                len(failed_paths),
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="One or more uploaded PDFs could not be deleted from storage. Retry account deletion to complete cleanup.",
+            )
+
+        with db.connect() as conn:
+            conn.execute("DELETE FROM students WHERE id = ?", (uid,))
+
+        try:
+            await deleter(cfg, uid, raw_token)
+        except FirebaseDeletionConfigError as exc:
+            privacy_logger.error("account_deletion outcome=firebase_config_error")
+            raise HTTPException(status_code=503, detail=str(exc))
+        except FirebaseDeletionError as exc:
+            privacy_logger.warning("account_deletion outcome=firebase_failed status=%d", exc.status_code)
+            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        except Exception:
+            privacy_logger.warning("account_deletion outcome=firebase_failed")
+            raise HTTPException(
+                status_code=502,
+                detail="Your notes and profile were removed, but Firebase authentication deletion failed. Please retry account deletion.",
+            )
+
+        privacy_logger.info(
+            "account_deletion outcome=completed notes_deleted=%d files_deleted=%d",
+            len(note_rows),
+            deleted_files_count,
+        )
+        return {
+            "ok": True,
+            "deleted": True,
+            "deletedNotesCount": len(note_rows),
+            "deletedFilesCount": deleted_files_count,
+        }
 
     @app.get("/api/v1/notes/stats")
     async def note_stats(user: dict = Depends(require_user)) -> dict:

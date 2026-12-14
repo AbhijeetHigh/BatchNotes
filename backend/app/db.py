@@ -110,6 +110,16 @@ class Database:
                     updated_at TEXT NOT NULL
                 )""",
                 "CREATE INDEX IF NOT EXISTS idx_faculty_assignments_faculty ON faculty_assignments(faculty_id, active)",
+                """CREATE TABLE IF NOT EXISTS storage_cleanup_jobs (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    storage_rel_path TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 1,
+                    last_error TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_storage_cleanup_jobs_user ON storage_cleanup_jobs(user_id)",
                 "CREATE INDEX IF NOT EXISTS idx_notes_subject_mod ON notes(subject_id, module_number)",
                 "CREATE INDEX IF NOT EXISTS idx_notes_contributor ON notes(contributor_id)",
             )
@@ -190,6 +200,16 @@ class Database:
                         updated_at TEXT NOT NULL
                     );
                     CREATE INDEX IF NOT EXISTS idx_faculty_assignments_faculty ON faculty_assignments(faculty_id, active);
+                    CREATE TABLE IF NOT EXISTS storage_cleanup_jobs (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        storage_rel_path TEXT NOT NULL,
+                        attempts INTEGER NOT NULL DEFAULT 1,
+                        last_error TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_storage_cleanup_jobs_user ON storage_cleanup_jobs(user_id);
                     CREATE INDEX IF NOT EXISTS idx_notes_subject_mod ON notes(subject_id, module_number);
                     CREATE INDEX IF NOT EXISTS idx_notes_contributor ON notes(contributor_id);
                     """

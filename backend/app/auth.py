@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 import re
 import threading
 
@@ -6,6 +7,7 @@ from cryptography.x509 import load_pem_x509_certificate
 import httpx
 import jwt
 
+from .config import Settings
 from .subjects import SECTIONS
 
 FIREBASE_CERTS_URL = (
@@ -108,3 +110,146 @@ def extract_provider(claims: dict) -> str:
     if isinstance(fb, dict) and fb.get("sign_in_provider") == "google.com":
         return "google"
     return "password"
+
+
+class FirebaseDeletionConfigError(RuntimeError):
+    """Raised when no server-side Firebase deletion credential is configured."""
+
+
+class FirebaseDeletionError(RuntimeError):
+    """Raised when Firebase Auth rejects or fails user deletion."""
+
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+def is_fresh_auth(
+    claims: dict,
+    max_age_seconds: int = 300,
+    now_ts: float | None = None,
+) -> tuple[bool, int, str]:
+    """Ensure the Firebase ID token reflects a recent sign-in or re-authentication."""
+    auth_time = claims.get("auth_time")
+    if isinstance(auth_time, bool) or not isinstance(auth_time, (int, float)):
+        return False, 401, "Recent authentication timestamp is missing. Please sign in again."
+    current_ts = datetime.now(timezone.utc).timestamp() if now_ts is None else now_ts
+    if (current_ts - float(auth_time)) > max_age_seconds:
+        return (
+            False,
+            403,
+            "Recent sign-in required. Please re-authenticate within the last 5 minutes and try again.",
+        )
+    return True, 200, ""
+
+
+def has_firebase_delete_config(cfg: Settings) -> bool:
+    return bool(cfg.firebase_service_account_json or cfg.firebase_web_api_key)
+
+
+def _extract_identity_toolkit_error(resp: httpx.Response) -> str:
+    try:
+        payload = resp.json()
+        err = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(err, dict):
+            return str(err.get("message") or "").strip()
+    except Exception:
+        pass
+    return ""
+
+
+async def _fetch_service_account_access_token(
+    client: httpx.AsyncClient,
+    service_account: dict,
+) -> str:
+    client_email = str(service_account.get("client_email") or "").strip()
+    private_key = str(service_account.get("private_key") or "").strip()
+    token_uri = str(service_account.get("token_uri") or "https://oauth2.googleapis.com/token").strip()
+    if not client_email or not private_key:
+        raise FirebaseDeletionConfigError("Service account JSON is missing client_email or private_key.")
+
+    now = int(datetime.now(timezone.utc).timestamp())
+    assertion = jwt.encode(
+        {
+            "iss": client_email,
+            "sub": client_email,
+            "aud": token_uri,
+            "scope": "https://www.googleapis.com/auth/identitytoolkit",
+            "iat": now,
+            "exp": now + 300,
+        },
+        private_key,
+        algorithm="RS256",
+    )
+    resp = await client.post(
+        token_uri,
+        data={
+            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion": assertion,
+        },
+    )
+    if not resp.is_success:
+        raise FirebaseDeletionError(502, f"Google OAuth token exchange failed ({resp.status_code}).")
+    access_token = str(resp.json().get("access_token") or "").strip()
+    if not access_token:
+        raise FirebaseDeletionError(502, "Google OAuth token response did not contain an access token.")
+    return access_token
+
+
+async def delete_firebase_user(
+    cfg: Settings,
+    uid: str,
+    raw_id_token: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> None:
+    """Delete the Firebase Auth user via service-account Admin REST or user idToken REST."""
+    if not has_firebase_delete_config(cfg):
+        raise FirebaseDeletionConfigError(
+            "Server-side Firebase deletion is not configured (set FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_WEB_API_KEY)."
+        )
+
+    async with httpx.AsyncClient(timeout=20.0, transport=transport) as client:
+        if cfg.firebase_service_account_json:
+            try:
+                service_account = json.loads(cfg.firebase_service_account_json)
+            except json.JSONDecodeError as exc:
+                raise FirebaseDeletionConfigError("FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON.") from exc
+            if not isinstance(service_account, dict):
+                raise FirebaseDeletionConfigError("FIREBASE_SERVICE_ACCOUNT_JSON must be a JSON object.")
+
+            project_id = cfg.firebase_project_id or str(service_account.get("project_id") or "").strip()
+            if not project_id:
+                raise FirebaseDeletionConfigError("Firebase project ID is missing for account deletion.")
+
+            access_token = await _fetch_service_account_access_token(client, service_account)
+            resp = await client.post(
+                f"https://identitytoolkit.googleapis.com/v1/projects/{project_id}/accounts:delete",
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={"localId": uid},
+            )
+            if resp.is_success:
+                return
+            err_msg = _extract_identity_toolkit_error(resp)
+            if "USER_NOT_FOUND" in err_msg or resp.status_code == 404:
+                return
+            raise FirebaseDeletionError(502, f"Firebase user deletion failed ({err_msg or resp.status_code}).")
+
+        if not raw_id_token:
+            raise FirebaseDeletionError(401, "Missing Firebase ID token for account deletion.")
+        resp = await client.post(
+            "https://identitytoolkit.googleapis.com/v1/accounts:delete",
+            params={"key": cfg.firebase_web_api_key},
+            json={"idToken": raw_id_token},
+        )
+        if resp.is_success:
+            return
+        err_msg = _extract_identity_toolkit_error(resp)
+        if "USER_NOT_FOUND" in err_msg:
+            return
+        if "CREDENTIAL_TOO_OLD_LOGIN_AGAIN" in err_msg:
+            raise FirebaseDeletionError(
+                403,
+                "Recent sign-in required by Firebase. Please re-authenticate and retry account deletion.",
+            )
+        raise FirebaseDeletionError(502, f"Firebase user deletion failed ({err_msg or resp.status_code}).")
