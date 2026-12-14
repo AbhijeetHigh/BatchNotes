@@ -94,6 +94,9 @@ export function PublicLegalLayout({
             <Link href="/" className="hover:text-fg">
               Home
             </Link>
+            <Link href="/privacy" className="hover:text-fg">
+              Privacy Policy
+            </Link>
             <Link href="/account-deletion" className="hover:text-fg">
               Account Deletion
             </Link>

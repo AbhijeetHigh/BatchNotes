@@ -271,7 +271,14 @@ export default function ProfilePage() {
               </h2>
               <p className="mt-1 text-sm text-fg-muted">
                 Permanently delete your BatchNotes account, profile record, uploaded note PDFs, and AI verification reviews.
-                You will be asked to type <span className="font-mono font-bold text-fg">DELETE</span> and re-authenticate.
+                You will be asked to type <span className="font-mono font-bold text-fg">DELETE</span> and re-authenticate.{" "}
+                <Link href="/privacy" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
+                  Privacy Policy
+                </Link>{" "}
+                ·{" "}
+                <Link href="/account-deletion" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
+                  Deletion Guide
+                </Link>
               </p>
             </div>
             <button

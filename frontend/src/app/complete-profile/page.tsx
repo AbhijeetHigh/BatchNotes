@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/AuthContext";
@@ -136,6 +137,14 @@ export default function CompleteProfilePage() {
           >
             {busy ? "Saving..." : "Save Details & Enter Dashboard"}
           </button>
+
+          <p className="text-center text-xs leading-relaxed text-fg-subtle">
+            By continuing, you agree to the{" "}
+            <Link href="/privacy" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
+              Privacy Policy
+            </Link>
+            .
+          </p>
         </form>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Mail, ShieldCheck, Trash2 } from "lucide-react";
 import { AccountDeletionQuickAction, PublicLegalLayout } from "@/components/PublicLegalLayout";
 
@@ -146,7 +147,11 @@ export default function AccountDeletionPage() {
             Replace the following placeholders in this page before store submission: <span className="font-mono text-fg">TODO_CONTACT_EMAIL</span>,{" "}
             <span className="font-mono text-fg">TODO_DELETION_RESPONSE_DAYS</span>,{" "}
             <span className="font-mono text-fg">TODO_BACKUP_RETENTION</span>, and{" "}
-            <span className="font-mono text-fg">TODO_LOG_RETENTION</span>. This page is informational draft copy and not legal advice.
+            <span className="font-mono text-fg">TODO_LOG_RETENTION</span>. This page is informational draft copy and not legal advice. For full data processing details, review our{" "}
+            <Link href="/privacy" className="font-bold text-primary underline underline-offset-2 hover:opacity-80">
+              Privacy Policy
+            </Link>
+            .
           </p>
         </section>
       </div>

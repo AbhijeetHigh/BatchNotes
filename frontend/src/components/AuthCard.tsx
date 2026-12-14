@@ -2,6 +2,7 @@
 
 import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
 import { Loader2, ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/components/AuthContext";
 import { auth, firebaseInitError } from "@/lib/firebase";
@@ -106,6 +107,14 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
         <p className="mt-1"><strong className="text-fg">Faculty:</strong> @tict.edu.in</p>
         <p className="mt-2">Personal Gmail and other email domains are not permitted.</p>
       </div>
+
+      <p className="mt-3 text-center text-xs leading-relaxed text-fg-subtle">
+        By continuing, you agree to the{" "}
+        <Link href="/privacy" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
+          Privacy Policy
+        </Link>
+        .
+      </p>
     </section>
   );
 }
