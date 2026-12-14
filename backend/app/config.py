@@ -30,6 +30,8 @@ class Settings:
     account_delete_rate_limit: int = 5
     account_delete_rate_window_seconds: int = 60
     policy_version: str = "2026-12-15"
+    admin_uids: tuple[str, ...] = ()
+    admin_reauth_max_age_seconds: int = 1800
 
     @property
     def has_live_ai_key(self) -> bool:
@@ -51,6 +53,8 @@ class Settings:
         load_dotenv(backend_root / ".env", override=False)
         raw_origins = os.getenv("CORS_ORIGINS", "*").strip()
         origins = tuple(o.strip() for o in raw_origins.split(",") if o.strip()) or ("*",)
+        raw_admins = os.getenv("ADMIN_UIDS", "").strip()
+        admins = tuple(uid.strip() for uid in raw_admins.split(",") if uid.strip())
         return cls(
             port=int(os.getenv("PORT", "8000")),
             data_dir=backend_root / "data",
@@ -74,4 +78,6 @@ class Settings:
             account_delete_rate_limit=max(1, int(os.getenv("ACCOUNT_DELETE_RATE_LIMIT", "5"))),
             account_delete_rate_window_seconds=max(10, int(os.getenv("ACCOUNT_DELETE_RATE_WINDOW_SECONDS", "60"))),
             policy_version=os.getenv("POLICY_VERSION", "2026-12-15").strip() or "2026-12-15",
+            admin_uids=admins,
+            admin_reauth_max_age_seconds=max(60, int(os.getenv("ADMIN_REAUTH_MAX_AGE_SECONDS", "1800"))),
         )

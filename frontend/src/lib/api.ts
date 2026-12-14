@@ -300,6 +300,10 @@ export async function fetchMe(user?: import("firebase/auth").User | null) {
   }>("/auth/me", {}, user);
 }
 
+export async function fetchAdminMe(user?: import("firebase/auth").User | null) {
+  return apiRequest<{ is_admin: boolean }>("/admin/me", {}, user);
+}
+
 export async function saveProfile(payload: {
   fullName: string;
   studentId: string;

@@ -130,6 +130,18 @@ def create_app(
 
     app = FastAPI(title="BatchNotes API", version="2.0.0")
     app.state.database = db
+
+    @app.middleware("http")
+    async def admin_route_guard(request: Request, call_next):
+        path = request.url.path
+        if request.method != "OPTIONS" and (path == "/api/v1/admin" or path.startswith("/api/v1/admin/")):
+            if path != "/api/v1/admin/me":
+                try:
+                    _require_admin_from_request(request)
+                except HTTPException as exc:
+                    return JSONResponse(status_code=exc.status_code, content={"ok": False, "error": exc.detail})
+        return await call_next(request)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -238,6 +250,26 @@ def create_app(
             )
         return user
 
+    def _require_admin_from_request(request: Request) -> tuple[dict, dict, str]:
+        claims, user, raw_token = _authenticate_request(request, auto_provision_teacher=False)
+        uid = str(claims["sub"]).strip()
+        if uid not in cfg.admin_uids:
+            raise HTTPException(status_code=403, detail="Access denied.")
+        return claims, user, raw_token
+
+    def require_admin(request: Request) -> dict:
+        return _require_admin_from_request(request)[1]
+
+    def require_fresh_admin(request: Request) -> dict:
+        claims, user, _raw_token = _require_admin_from_request(request)
+        fresh, err_status, err_msg = is_fresh_auth(claims, cfg.admin_reauth_max_age_seconds)
+        if not fresh:
+            raise HTTPException(status_code=err_status, detail=err_msg)
+        return user
+
+    app.state.require_admin = require_admin
+    app.state.require_fresh_admin = require_fresh_admin
+
     def _teacher_assignments(user: dict) -> list[dict]:
         """Faculty-domain accounts can access every subject and section; no named roster is required."""
         if user.get("role") != "teacher":
@@ -326,6 +358,16 @@ def create_app(
             "needsAgeConfirmation": needs_age_confirmation(user),
             "policyVersion": cfg.policy_version,
         }
+
+    @app.get("/api/v1/admin/me")
+    async def get_admin_me(request: Request) -> dict:
+        claims, _user, _raw_token = _authenticate_request(request, auto_provision_teacher=False)
+        uid = str(claims["sub"]).strip()
+        return {"ok": True, "is_admin": uid in cfg.admin_uids}
+
+    @app.get("/api/v1/admin/status")
+    async def get_admin_status(admin_user: dict = Depends(require_admin)) -> dict:
+        return {"ok": True, "is_admin": True, "adminUid": admin_user["id"]}
 
     @app.post("/api/v1/auth/age-consent")
     async def accept_age_consent(body: AgeConsentBody, user: dict = Depends(require_user)) -> dict:

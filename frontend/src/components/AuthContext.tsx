@@ -2,7 +2,7 @@
 
 import { onAuthStateChanged, signOut as fbSignOut, type User } from "firebase/auth";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { clearAllApiCaches, fetchMe } from "@/lib/api";
+import { clearAllApiCaches, fetchAdminMe, fetchMe } from "@/lib/api";
 import { auth } from "@/lib/firebase";
 import { SECTIONS, type StudentProfile } from "@/lib/subjects";
 
@@ -17,6 +17,7 @@ interface AuthContextValue {
   loading: boolean;
   needsProfileCompletion: boolean;
   needsAgeConfirmation: boolean;
+  isAdmin: boolean;
   backendError: string | null;
   refreshProfile: () => Promise<StudentProfile | null>;
   syncProfile: () => Promise<ProfileSyncResult>;
@@ -40,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [user, setUser] = useState<StudentProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
   const syncPausedRef = useRef(false);
   const syncSequenceRef = useRef(0);
@@ -49,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!fbUser) {
       lastUidRef.current = null;
       setUser(null);
+      setIsAdmin(false);
       setBackendError(null);
       return { user: null, error: null };
     }
@@ -60,9 +63,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (res.ok) {
       setUser(res.user);
       setBackendError(null);
+      const adminRes = await fetchAdminMe(fbUser);
+      setIsAdmin(Boolean(adminRes.ok && adminRes.is_admin));
       return { user: res.user, error: null };
     }
     setUser(null);
+    setIsAdmin(false);
     setBackendError(res.error);
     return { user: null, error: res.error };
   }, []);
@@ -83,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (!fbUser) {
           setUser(null);
+          setIsAdmin(false);
           setBackendError(null);
           setLoading(false);
           return;
@@ -128,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (auth) await fbSignOut(auth);
     setFirebaseUser(null);
     setUser(null);
+    setIsAdmin(false);
     setBackendError(null);
   }, []);
 
@@ -139,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         needsProfileCompletion: !!user && isProfileIncomplete(user),
         needsAgeConfirmation: !!user && !user.ageConfirmed,
+        isAdmin,
         backendError,
         refreshProfile,
         syncProfile,
