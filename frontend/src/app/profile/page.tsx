@@ -1,17 +1,19 @@
 "use client";
 
 import { updateProfile as fbUpdateProfile } from "firebase/auth";
-import { Download, LogOut } from "lucide-react";
+import { Download, LogOut, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import { DeleteAccountModal } from "@/components/DeleteAccountModal";
 import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { PageEnter } from "@/components/WorkspaceMotion";
-import { fetchNotes, saveProfile } from "@/lib/api";
+import { clearBrowserStorageForAccountDeletion, fetchNotes, saveProfile } from "@/lib/api";
 import { auth } from "@/lib/firebase";
 import { SECTIONS, type NoteContribution } from "@/lib/subjects";
 import { downloadBlob, formatDate } from "@/lib/utils";
@@ -19,6 +21,7 @@ import { downloadBlob, formatDate } from "@/lib/utils";
 export default function ProfilePage() {
   const { user, refreshProfile, signOut } = useAuth();
   const { showToast } = useToast();
+  const router = useRouter();
 
   const [fullName, setFullName] = useState("");
   const [studentId, setStudentId] = useState("");
@@ -27,6 +30,7 @@ export default function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [savedMsg, setSavedMsg] = useState("");
   const [errors, setErrors] = useState<FormErrorItem[]>([]);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -81,6 +85,18 @@ export default function ProfilePage() {
     };
     downloadBlob(JSON.stringify(payload, null, 2), "batchnotes-backup.json", "application/json");
     showToast("Exported BatchNotes JSON backup.", "success");
+  };
+
+  const handleAccountDeleted = async () => {
+    setDeleteModalOpen(false);
+    showToast("Your BatchNotes account and uploaded data have been permanently deleted.", "success");
+    try {
+      await signOut();
+    } catch {
+      // Ignore Firebase client signOut errors if remote session already terminated.
+    }
+    clearBrowserStorageForAccountDeletion();
+    router.replace("/");
   };
 
   return (
@@ -243,6 +259,37 @@ export default function ProfilePage() {
             )}
           </section>
         </div>
+
+        <section
+          aria-labelledby="danger-zone-heading"
+          className="rounded-xl border border-danger/35 bg-surface p-6 shadow-xs"
+        >
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="max-w-2xl">
+              <h2 id="danger-zone-heading" className="font-display text-xl font-bold text-danger">
+                Danger zone
+              </h2>
+              <p className="mt-1 text-sm text-fg-muted">
+                Permanently delete your BatchNotes account, profile record, uploaded note PDFs, and AI verification reviews.
+                You will be asked to type <span className="font-mono font-bold text-fg">DELETE</span> and re-authenticate.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDeleteModalOpen(true)}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-bold text-on-danger transition-opacity hover:opacity-90"
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+              Delete my account
+            </button>
+          </div>
+        </section>
+
+        <DeleteAccountModal
+          open={deleteModalOpen}
+          onClose={() => setDeleteModalOpen(false)}
+          onDeleted={handleAccountDeleted}
+        />
       </PageEnter>
     </AppShell>
   );

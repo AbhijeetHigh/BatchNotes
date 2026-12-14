@@ -45,6 +45,9 @@ export function firebaseErrorMessage(error: unknown): string {
     "auth/network-request-failed": "Network error. Check your internet connection and try again.",
     "auth/too-many-requests": "Too many attempts. Please wait a moment and try again.",
     "auth/account-exists-with-different-credential": "An account already exists with this email under another sign-in method.",
+    "auth/user-mismatch": "Please re-authenticate using the same Google account that is currently signed in.",
+    "auth/requires-recent-login": "Please verify your sign-in again before continuing.",
+    "auth/cancelled-popup-request": "Another verification popup was opened. Complete or close it and try again.",
   };
   return map[code] || msg || "Authentication failed. Please try again.";
 }

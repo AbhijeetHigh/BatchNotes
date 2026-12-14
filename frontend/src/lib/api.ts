@@ -166,6 +166,37 @@ export function invalidateNotesCache(): void {
 export function clearAllApiCaches(): void {
   invalidateNotesCache();
   cachedSubjects = null;
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.removeItem(SUBJECTS_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+export function clearBrowserStorageForAccountDeletion(): void {
+  clearAllApiCaches();
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && (key.startsWith("batchnotes") || key.startsWith("firebase:"))) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export type ApiResponse<T> =
@@ -546,4 +577,60 @@ export async function synthesizeModule(subjectId: string, moduleNumber: number) 
     method: "POST",
     body: JSON.stringify({ subjectId, moduleNumber }),
   });
+}
+
+export async function deleteAccount(options?: {
+  token?: string;
+  signal?: AbortSignal;
+}): Promise<
+  ApiResponse<{
+    deleted: boolean;
+    deletedNotesCount: number;
+    deletedFilesCount: number;
+  }>
+> {
+  const url = `${API_BASE}/account`;
+  const headers = new Headers();
+  const token = options?.token || (await getIdToken(true));
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  try {
+    const resp = await fetch(url, {
+      method: "DELETE",
+      headers,
+      signal: options?.signal,
+    });
+    const ct = resp.headers.get("content-type") || "";
+    const data = ct.includes("application/json")
+      ? ((await resp.json().catch(() => ({}))) as Record<string, unknown>)
+      : {};
+    if (!resp.ok || data.ok === false) {
+      const msg =
+        typeof data.error === "string" && data.error
+          ? data.error
+          : `Request failed (${resp.status}).`;
+      return { ok: false, status: resp.status, error: msg };
+    }
+    clearAllApiCaches();
+    return {
+      ok: true,
+      status: resp.status,
+      deleted: Boolean(data.deleted ?? true),
+      deletedNotesCount: typeof data.deletedNotesCount === "number" ? data.deletedNotesCount : 0,
+      deletedFilesCount: typeof data.deletedFilesCount === "number" ? data.deletedFilesCount : 0,
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return {
+        ok: false,
+        status: 0,
+        error: "The request timed out while waiting for the BatchNotes server. It may still be waking up; please retry.",
+      };
+    }
+    return {
+      ok: false,
+      status: 0,
+      error: `Cannot reach BatchNotes backend at ${url}. The server may be waking up or offline.`,
+    };
+  }
 }
