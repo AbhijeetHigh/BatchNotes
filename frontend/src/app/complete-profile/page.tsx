@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/AuthContext";
@@ -12,6 +13,7 @@ export default function CompleteProfilePage() {
   const router = useRouter();
   const [studentId, setStudentId] = useState("");
   const [section, setSection] = useState("");
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<FormErrorItem[]>([]);
 
@@ -41,6 +43,12 @@ export default function CompleteProfilePage() {
     if (!section) {
       errs.push({ fieldId: "cp-section", message: "Select a valid section (CSE 1 to CSE 5)." });
     }
+    if (!ageConfirmed) {
+      errs.push({
+        fieldId: "cp-age-confirm",
+        message: "Confirm that you are 18 or older and have read the Privacy Policy.",
+      });
+    }
     setErrors(errs);
     if (errs.length > 0) return;
 
@@ -49,6 +57,7 @@ export default function CompleteProfilePage() {
       fullName: user.fullName,
       studentId: studentId.trim(),
       section,
+      ageConfirmed: true,
     });
     setBusy(false);
     if (!res.ok) {
@@ -129,6 +138,27 @@ export default function CompleteProfilePage() {
             </select>
           </div>
 
+          <label
+            htmlFor="cp-age-confirm"
+            className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-bg px-3.5 py-3 text-xs leading-relaxed text-fg transition-colors hover:bg-sunken/60"
+          >
+            <input
+              id="cp-age-confirm"
+              type="checkbox"
+              required
+              checked={ageConfirmed}
+              onChange={(e) => setAgeConfirmed(e.target.checked)}
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+            />
+            <span>
+              I confirm I am <strong>18 or older</strong> and have read the{" "}
+              <Link href="/privacy" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
+                Privacy Policy
+              </Link>
+              .
+            </span>
+          </label>
+
           <button
             type="submit"
             disabled={busy}
@@ -136,6 +166,14 @@ export default function CompleteProfilePage() {
           >
             {busy ? "Saving..." : "Save Details & Enter Dashboard"}
           </button>
+
+          <p className="text-center text-xs leading-relaxed text-fg-subtle">
+            Under 18 or prefer not to proceed? Use Switch Account above or review{" "}
+            <Link href="/account-deletion" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
+              Account Deletion
+            </Link>
+            .
+          </p>
         </form>
       </div>
     </div>

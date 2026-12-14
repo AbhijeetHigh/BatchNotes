@@ -2,6 +2,7 @@
 
 import { motion, useScroll, useSpring } from "motion/react";
 import { Check, Loader2, Moon, Sun } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AuthCard } from "@/components/AuthCard";
@@ -378,6 +379,12 @@ export default function LandingPage() {
             <a href="#auth-panel" className="hover:text-fg">
               Account Access
             </a>
+            <Link href="/privacy" className="hover:text-fg">
+              Privacy Policy
+            </Link>
+            <Link href="/account-deletion" className="hover:text-fg">
+              Account Deletion
+            </Link>
           </nav>
         </div>
       </footer>

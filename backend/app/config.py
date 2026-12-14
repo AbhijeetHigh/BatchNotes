@@ -24,6 +24,12 @@ class Settings:
     database_url: str = ""
     student_email_domain: str = "tint.edu.in"
     teacher_email_domain: str = "tict.edu.in"
+    firebase_web_api_key: str = ""
+    firebase_service_account_json: str = ""
+    reauth_max_age_seconds: int = 300
+    account_delete_rate_limit: int = 5
+    account_delete_rate_window_seconds: int = 60
+    policy_version: str = "2026-12-15"
 
     @property
     def has_live_ai_key(self) -> bool:
@@ -62,4 +68,10 @@ class Settings:
             database_url=os.getenv("DATABASE_URL", "").strip(),
             student_email_domain=os.getenv("STUDENT_EMAIL_DOMAIN", "tint.edu.in").strip().lower().lstrip("@"),
             teacher_email_domain=os.getenv("TEACHER_EMAIL_DOMAIN", "tict.edu.in").strip().lower().lstrip("@"),
+            firebase_web_api_key=os.getenv("FIREBASE_WEB_API_KEY", "").strip(),
+            firebase_service_account_json=os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip(),
+            reauth_max_age_seconds=max(60, int(os.getenv("REAUTH_MAX_AGE_SECONDS", "300"))),
+            account_delete_rate_limit=max(1, int(os.getenv("ACCOUNT_DELETE_RATE_LIMIT", "5"))),
+            account_delete_rate_window_seconds=max(10, int(os.getenv("ACCOUNT_DELETE_RATE_WINDOW_SECONDS", "60"))),
+            policy_version=os.getenv("POLICY_VERSION", "2026-12-15").strip() or "2026-12-15",
         )

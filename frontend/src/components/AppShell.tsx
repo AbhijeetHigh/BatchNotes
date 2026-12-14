@@ -22,6 +22,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { cn } from "@/lib/utils";
+import { AgeConsentGate } from "./AgeConsentGate";
 import { useAuth } from "./AuthContext";
 
 const STUDENT_NAV_GROUPS = [
@@ -57,8 +58,16 @@ function initials(name?: string): string {
 }
 
 export function AppShell({ title, children }: { title: string; children: ReactNode }) {
-  const { user, firebaseUser, loading, needsProfileCompletion, backendError, signOut, refreshProfile } =
-    useAuth();
+  const {
+    user,
+    firebaseUser,
+    loading,
+    needsProfileCompletion,
+    needsAgeConfirmation,
+    backendError,
+    signOut,
+    refreshProfile,
+  } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -137,6 +146,10 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   }
 
   if (!user || needsProfileCompletion) return null;
+
+  if (needsAgeConfirmation) {
+    return <AgeConsentGate />;
+  }
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-chrome p-3.5">

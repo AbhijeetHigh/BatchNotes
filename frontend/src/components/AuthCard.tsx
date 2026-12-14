@@ -2,7 +2,8 @@
 
 import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
 import { Loader2, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import Link from "next/link";
+import { useRef, useState } from "react";
 import { useAuth } from "@/components/AuthContext";
 import { auth, firebaseInitError } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
@@ -20,9 +21,17 @@ interface AuthCardProps {
 export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps) {
   const { syncProfile, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [error, setError] = useState("");
+  const checkboxRef = useRef<HTMLInputElement>(null);
+  const checkboxId = `${id}-age-confirm`;
 
   const handleGoogleSignIn = async () => {
+    if (!ageConfirmed) {
+      setError("Please confirm that you are 18 or older and have read the Privacy Policy.");
+      checkboxRef.current?.focus();
+      return;
+    }
     if (!auth) {
       setError(firebaseInitError || "Firebase is not configured.");
       return;
@@ -84,6 +93,33 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
         </div>
       )}
 
+      <label
+        htmlFor={checkboxId}
+        className="mb-4 flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-bg px-3.5 py-3 text-xs leading-relaxed text-fg transition-colors hover:bg-sunken/60"
+      >
+        <input
+          ref={checkboxRef}
+          id={checkboxId}
+          type="checkbox"
+          required
+          checked={ageConfirmed}
+          disabled={busy || !auth}
+          aria-invalid={Boolean(error && !ageConfirmed)}
+          onChange={(e) => {
+            setAgeConfirmed(e.target.checked);
+            if (error) setError("");
+          }}
+          className="mt-0.5 size-4 shrink-0 accent-primary"
+        />
+        <span>
+          I confirm I am <strong>18 or older</strong> and have read the{" "}
+          <Link href="/privacy" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
+            Privacy Policy
+          </Link>
+          .
+        </span>
+      </label>
+
       <button
         type="button"
         onClick={handleGoogleSignIn}
@@ -104,7 +140,7 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
       <div className="mt-4 rounded-xl border border-border bg-bg px-3.5 py-3 text-xs leading-relaxed text-fg-muted">
         <p><strong className="text-fg">Students:</strong> @tint.edu.in</p>
         <p className="mt-1"><strong className="text-fg">Faculty:</strong> @tict.edu.in</p>
-        <p className="mt-2">Personal Gmail and other email domains are not permitted.</p>
+        <p className="mt-2">Personal Gmail and other email domains are not permitted. 18+ users only (no date of birth is collected).</p>
       </div>
     </section>
   );

@@ -47,16 +47,22 @@ class Database:
                     provider TEXT NOT NULL,
                     full_name TEXT NOT NULL,
                     email TEXT NOT NULL,
-                        role TEXT NOT NULL DEFAULT 'student',
+                    role TEXT NOT NULL DEFAULT 'student',
                     student_id TEXT NOT NULL DEFAULT '',
                     section TEXT NOT NULL DEFAULT '',
                     profile_completed BOOLEAN NOT NULL DEFAULT FALSE,
+                    age_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+                    age_confirmed_at TEXT NOT NULL DEFAULT '',
+                    policy_version_accepted TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )""",
                 """CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id
                     ON students(student_id) WHERE student_id != ''""",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'student'",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed_at TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS policy_version_accepted TEXT NOT NULL DEFAULT ''",
                 """CREATE TABLE IF NOT EXISTS notes (
                     id TEXT PRIMARY KEY,
                     subject_id TEXT NOT NULL,
@@ -110,6 +116,16 @@ class Database:
                     updated_at TEXT NOT NULL
                 )""",
                 "CREATE INDEX IF NOT EXISTS idx_faculty_assignments_faculty ON faculty_assignments(faculty_id, active)",
+                """CREATE TABLE IF NOT EXISTS storage_cleanup_jobs (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    storage_rel_path TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 1,
+                    last_error TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_storage_cleanup_jobs_user ON storage_cleanup_jobs(user_id)",
                 "CREATE INDEX IF NOT EXISTS idx_notes_subject_mod ON notes(subject_id, module_number)",
                 "CREATE INDEX IF NOT EXISTS idx_notes_contributor ON notes(contributor_id)",
             )
@@ -129,6 +145,9 @@ class Database:
                         student_id TEXT NOT NULL DEFAULT '',
                         section TEXT NOT NULL DEFAULT '',
                         profile_completed INTEGER NOT NULL DEFAULT 0,
+                        age_confirmed INTEGER NOT NULL DEFAULT 0,
+                        age_confirmed_at TEXT NOT NULL DEFAULT '',
+                        policy_version_accepted TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
@@ -190,6 +209,16 @@ class Database:
                         updated_at TEXT NOT NULL
                     );
                     CREATE INDEX IF NOT EXISTS idx_faculty_assignments_faculty ON faculty_assignments(faculty_id, active);
+                    CREATE TABLE IF NOT EXISTS storage_cleanup_jobs (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        storage_rel_path TEXT NOT NULL,
+                        attempts INTEGER NOT NULL DEFAULT 1,
+                        last_error TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_storage_cleanup_jobs_user ON storage_cleanup_jobs(user_id);
                     CREATE INDEX IF NOT EXISTS idx_notes_subject_mod ON notes(subject_id, module_number);
                     CREATE INDEX IF NOT EXISTS idx_notes_contributor ON notes(contributor_id);
                     """
@@ -197,6 +226,12 @@ class Database:
                 columns = {row["name"] for row in conn.execute("PRAGMA table_info(students)").fetchall()}
                 if "role" not in columns:
                     conn.execute("ALTER TABLE students ADD COLUMN role TEXT NOT NULL DEFAULT 'student'")
+                if "age_confirmed" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN age_confirmed INTEGER NOT NULL DEFAULT 0")
+                if "age_confirmed_at" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN age_confirmed_at TEXT NOT NULL DEFAULT ''")
+                if "policy_version_accepted" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN policy_version_accepted TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def connect(self) -> Iterator:
@@ -239,6 +274,9 @@ class Database:
             "studentId": row["student_id"],
             "section": row["section"],
             "profileCompleted": bool(row["profile_completed"]),
+            "ageConfirmed": bool(row["age_confirmed"]),
+            "ageConfirmedAt": row["age_confirmed_at"],
+            "policyVersionAccepted": row["policy_version_accepted"],
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }
