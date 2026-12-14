@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { BookOpen, FileText, Layers, Sparkles } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { fetchModuleDocuments, fetchNotes, fetchSubjects, updateModuleDocumentStatus } from "@/lib/api";
 import type { ModuleDocument, NoteContribution, Subject } from "@/lib/subjects";
@@ -101,7 +102,13 @@ export function TeacherDashboard() {
           <p className="mt-1 text-xs text-fg-muted">Contributions are grouped by subject and module. Synthesis should begin only when the module's submissions are ready.</p>
         </div>
         {loading ? (
-          <p className="p-6 text-sm text-fg-muted">Loading module contributions...</p>
+          <div className="p-8">
+            <EqualizerLoader
+              size="md"
+              label="Loading module contributions…"
+              slowHint="The server is waking up. This can take up to a minute."
+            />
+          </div>
         ) : (
           <div className="divide-y divide-border">
             {modules.filter((module) => module.contributions.length > 0).map((entry) => (
@@ -139,13 +146,13 @@ export function TeacherDashboard() {
             </div>
             <div className="flex flex-wrap gap-2">
               {document.status !== "published" && (
-                <button type="button" disabled={busyDocumentId === document.id} onClick={() => handleDocumentStatus(document, "published")} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-on-primary disabled:opacity-50">
-                  Publish
+                <button type="button" disabled={busyDocumentId === document.id} onClick={() => handleDocumentStatus(document, "published")} className="inline-flex min-w-24 items-center justify-center rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-on-primary disabled:opacity-50">
+                  {busyDocumentId === document.id ? <EqualizerLoader size="sm" label="Saving…" /> : "Publish"}
                 </button>
               )}
               {document.status !== "discarded" && (
-                <button type="button" disabled={busyDocumentId === document.id} onClick={() => handleDocumentStatus(document, "discarded")} className="rounded-lg border border-danger/30 px-3 py-1.5 text-xs font-semibold text-danger disabled:opacity-50">
-                  Discard
+                <button type="button" disabled={busyDocumentId === document.id} onClick={() => handleDocumentStatus(document, "discarded")} className="inline-flex min-w-24 items-center justify-center rounded-lg border border-danger/30 px-3 py-1.5 text-xs font-semibold text-danger disabled:opacity-50">
+                  {busyDocumentId === document.id ? <EqualizerLoader size="sm" label="Saving…" /> : "Discard"}
                 </button>
               )}
             </div>

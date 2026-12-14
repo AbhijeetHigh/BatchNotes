@@ -8,6 +8,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { PdfPreviewModal } from "@/components/PdfPreviewModal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SubjectSelect } from "@/components/SubjectSelect";
@@ -223,13 +224,16 @@ function LibraryContent() {
             type="button"
             disabled={refreshing || loadingList}
             onClick={() => loadNotes(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-bold text-fg shadow-xs transition-colors hover:bg-sunken disabled:opacity-60"
+            className="inline-flex min-w-28 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-bold text-fg shadow-xs transition-colors hover:bg-sunken disabled:opacity-60"
           >
-            <RefreshCw
-              className={cn("size-3.5 text-primary", refreshing && "animate-spin motion-reduce:animate-none")}
-              aria-hidden="true"
-            />
-            <span>{refreshing ? "Refreshing…" : "Refresh"}</span>
+            {refreshing ? (
+              <EqualizerLoader size="sm" label="Refreshing…" />
+            ) : (
+              <>
+                <RefreshCw className="size-3.5 text-primary" aria-hidden="true" />
+                <span>Refresh</span>
+              </>
+            )}
           </button>
         </div>
 
@@ -596,9 +600,9 @@ function LibraryContent() {
                 <button
                   type="submit"
                   disabled={savingEdit}
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary hover:opacity-90 disabled:opacity-50"
+                  className="inline-flex min-w-32 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary hover:opacity-90 disabled:opacity-50"
                 >
-                  {savingEdit ? "Saving..." : "Save Changes"}
+                  {savingEdit ? <EqualizerLoader size="sm" label="Saving…" /> : "Save Changes"}
                 </button>
               </div>
             </form>
@@ -620,7 +624,7 @@ function LibraryContent() {
 
 export default function LibraryPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-fg-muted">Loading library...</div>}>
+    <Suspense fallback={<EqualizerLoader fullScreen size="lg" label="Loading Notes Library…" />}>
       <LibraryContent />
     </Suspense>
   );

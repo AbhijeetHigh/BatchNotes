@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/AuthContext";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
 import { saveProfile } from "@/lib/api";
 import { SECTIONS } from "@/lib/subjects";
@@ -28,9 +29,12 @@ export default function CompleteProfilePage() {
 
   if (loading || !user || !needsProfileCompletion) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-bg text-sm text-fg-muted">
-        Checking onboarding status...
-      </div>
+      <EqualizerLoader
+        fullScreen
+        size="lg"
+        label="Checking onboarding status…"
+        slowHint="The server is waking up. This can take up to a minute."
+      />
     );
   }
 
@@ -162,9 +166,9 @@ export default function CompleteProfilePage() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="flex min-h-10 w-full items-center justify-center rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            {busy ? "Saving..." : "Save Details & Enter Dashboard"}
+            {busy ? <EqualizerLoader size="sm" label="Saving details…" /> : "Save Details & Enter Dashboard"}
           </button>
 
           <p className="text-center text-xs leading-relaxed text-fg-subtle">

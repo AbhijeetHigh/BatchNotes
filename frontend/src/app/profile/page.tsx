@@ -8,6 +8,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { DeleteAccountModal } from "@/components/DeleteAccountModal";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
@@ -217,9 +218,9 @@ export default function ProfilePage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="inline-flex min-h-10 min-w-44 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                {busy ? "Saving..." : "Save Profile Changes"}
+                {busy ? <EqualizerLoader size="sm" label="Saving profile…" /> : "Save Profile Changes"}
               </button>
             </form>
           </section>

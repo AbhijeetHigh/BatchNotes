@@ -24,6 +24,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { cn } from "@/lib/utils";
 import { AgeConsentGate } from "./AgeConsentGate";
 import { useAuth } from "./AuthContext";
+import EqualizerLoader from "./EqualizerLoader";
 
 const STUDENT_NAV_GROUPS = [
   {
@@ -73,6 +74,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dark, setDark] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const navGroups = user?.role === "teacher" ? TEACHER_NAV_GROUPS : STUDENT_NAV_GROUPS;
 
   useEffect(() => {
@@ -112,30 +114,52 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
 
   if (loading || (!user && !backendError)) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-bg text-sm text-fg-muted">
-        Loading your BatchNotes workspace…
-      </div>
+      <EqualizerLoader
+        fullScreen
+        size="lg"
+        label="Loading your BatchNotes workspace…"
+        slowHint="The server is waking up. This can take up to a minute."
+      />
     );
   }
 
   if (backendError && !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg p-4">
-        <div className="max-w-md rounded-xl border border-danger/30 bg-surface p-6 text-center shadow-sm">
+        <div className="w-full max-w-md rounded-xl border border-danger/30 bg-surface p-6 text-center shadow-sm">
           <h1 className="font-display text-xl font-bold text-fg">Backend Unavailable</h1>
           <p className="mt-2 text-sm text-fg-muted">{backendError}</p>
+          {retrying && (
+            <div className="mt-4">
+              <EqualizerLoader
+                size="md"
+                label="Reconnecting to server…"
+                slowHint="The server is waking up. This can take up to a minute."
+                slowAfterMs={3000}
+              />
+            </div>
+          )}
           <div className="mt-5 flex justify-center gap-2.5">
             <button
               type="button"
-              onClick={() => refreshProfile()}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary"
+              disabled={retrying}
+              onClick={async () => {
+                setRetrying(true);
+                try {
+                  await refreshProfile();
+                } finally {
+                  setRetrying(false);
+                }
+              }}
+              className="inline-flex min-h-10 min-w-28 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary disabled:opacity-60"
             >
-              Retry
+              {retrying ? <EqualizerLoader size="sm" label="Retrying…" /> : "Retry"}
             </button>
             <button
               type="button"
+              disabled={retrying}
               onClick={() => signOut()}
-              className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-fg hover:bg-sunken"
+              className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-fg hover:bg-sunken disabled:opacity-50"
             >
               Sign Out
             </button>

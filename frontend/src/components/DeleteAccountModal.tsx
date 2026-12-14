@@ -6,9 +6,10 @@ import {
   reauthenticateWithCredential,
   reauthenticateWithPopup,
 } from "firebase/auth";
-import { AlertTriangle, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
+import { AlertTriangle, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/AuthContext";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { deleteAccount } from "@/lib/api";
 import { auth, firebaseErrorMessage } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
@@ -354,9 +355,9 @@ export function DeleteAccountModal({ open, onClose, onDeleted }: DeleteAccountMo
               role="status"
               className="flex items-start gap-2.5 rounded-xl border border-warning/35 bg-warning-soft px-3.5 py-2.5 text-xs text-warning"
             >
-              <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" aria-hidden="true" />
+              <EqualizerLoader size="sm" label="" className="mt-0.5 shrink-0" />
               <span>
-                The BatchNotes server is waking up or cleaning up stored PDFs. Please wait a moment without closing this dialog.
+                The server is waking up or cleaning up stored PDFs. This can take up to a minute — please keep this dialog open.
               </span>
             </div>
           )}
@@ -391,14 +392,11 @@ export function DeleteAccountModal({ open, onClose, onDeleted }: DeleteAccountMo
               type="submit"
               disabled={busy || !isConfirmedTyped}
               className={cn(
-                "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-bold text-on-danger transition-opacity hover:opacity-90 disabled:opacity-45",
+                "inline-flex min-h-11 min-w-60 items-center justify-center gap-2 rounded-lg bg-danger px-4 py-2 text-sm font-bold text-on-danger transition-opacity hover:opacity-90 disabled:opacity-45",
               )}
             >
               {busy ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  <span>{phaseLabel || "Deleting account..."}</span>
-                </>
+                <EqualizerLoader size="sm" label={phaseLabel || "Deleting account…"} />
               ) : canRetryApiOnly ? (
                 <>
                   <RefreshCw className="size-4" aria-hidden="true" />

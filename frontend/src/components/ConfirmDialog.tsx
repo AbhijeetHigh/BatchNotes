@@ -2,6 +2,7 @@
 
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef } from "react";
+import EqualizerLoader from "@/components/EqualizerLoader";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -69,9 +70,9 @@ export function ConfirmDialog({
             type="button"
             disabled={busy}
             onClick={onConfirm}
-            className="rounded-lg bg-danger px-4 py-2 text-sm font-bold text-on-danger hover:opacity-90 disabled:opacity-50"
+            className="inline-flex min-w-28 items-center justify-center rounded-lg bg-danger px-4 py-2 text-sm font-bold text-on-danger hover:opacity-90 disabled:opacity-50"
           >
-            {busy ? "Removing..." : confirmLabel}
+            {busy ? <EqualizerLoader size="sm" label="Removing…" /> : confirmLabel}
           </button>
         </div>
       </div>

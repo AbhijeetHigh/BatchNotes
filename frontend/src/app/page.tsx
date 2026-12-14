@@ -1,13 +1,14 @@
 "use client";
 
 import { motion, useScroll, useSpring } from "motion/react";
-import { Check, Loader2, Moon, Sun } from "lucide-react";
+import { Check, Moon, Sun } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AuthCard } from "@/components/AuthCard";
 import { useAuth } from "@/components/AuthContext";
 import { AuthModal } from "@/components/AuthModal";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { HeroScene } from "@/components/HeroScene";
 import {
   LandingSyllabusExplorer,
@@ -78,15 +79,12 @@ export default function LandingPage() {
 
   if (loading || (firebaseUser && user)) {
     return (
-      <div className="grid min-h-screen place-items-center bg-bg text-fg">
-        <div className="flex items-center gap-3 text-sm text-fg-muted">
-          <Loader2
-            className="size-4 animate-spin text-primary motion-reduce:animate-none"
-            aria-hidden="true"
-          />
-          <span>Opening BatchNotes workspace…</span>
-        </div>
-      </div>
+      <EqualizerLoader
+        fullScreen
+        size="lg"
+        label="Opening BatchNotes workspace…"
+        slowHint="The server is waking up. This can take up to a minute."
+      />
     );
   }
 
