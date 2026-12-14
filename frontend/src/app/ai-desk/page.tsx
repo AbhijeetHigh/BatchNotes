@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
 import { AnimatedHeadline } from "@/components/TypeMotion";
@@ -231,6 +232,16 @@ function AiDeskContent() {
                     <StatusBadge status={selectedNote.aiStatus} />
                   </div>
 
+                  {analyzing && (
+                    <div className="mt-4 rounded-xl border border-indigo/25 bg-surface p-6">
+                      <EqualizerLoader
+                        size="md"
+                        label="Reviewing your note…"
+                        slowHint="The server is waking up. This can take up to a minute."
+                      />
+                    </div>
+                  )}
+
                   {!selectedNote.aiReview ? (
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-info/30 bg-info-soft p-3.5 text-xs text-info">
                       <span>
@@ -240,10 +251,16 @@ function AiDeskContent() {
                         type="button"
                         disabled={analyzing}
                         onClick={handleAnalyze}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 font-bold text-on-primary disabled:opacity-50"
+                        className="inline-flex min-w-44 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 font-bold text-on-primary disabled:opacity-50"
                       >
-                        <Sparkles className="size-3.5" aria-hidden="true" />
-                        {analyzing ? "Analyzing..." : "Run Backend AI Analysis"}
+                        {analyzing ? (
+                          <EqualizerLoader size="sm" label="Reviewing…" />
+                        ) : (
+                          <>
+                            <Sparkles className="size-3.5" aria-hidden="true" />
+                            <span>Run Backend AI Analysis</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   ) : (
@@ -297,10 +314,16 @@ function AiDeskContent() {
                             type="button"
                             disabled={analyzing}
                             onClick={handleAnalyze}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-sunken disabled:opacity-50"
+                            className="inline-flex min-w-36 items-center justify-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-sunken disabled:opacity-50"
                           >
-                            <Sparkles className="size-3.5" aria-hidden="true" />
-                            {analyzing ? "Analyzing..." : "Re-run Analysis"}
+                            {analyzing ? (
+                              <EqualizerLoader size="sm" label="Reviewing…" />
+                            ) : (
+                              <>
+                                <Sparkles className="size-3.5" aria-hidden="true" />
+                                <span>Re-run Analysis</span>
+                              </>
+                            )}
                           </button>
                           
                         </div>
@@ -325,6 +348,16 @@ function AiDeskContent() {
           <p className="mt-0.5 text-xs text-fg-muted">
             Merge all uploaded contributions for a selected subject and module into one unified study document.
           </p>
+
+          {synthBusyKey && (
+            <div className="mt-4 rounded-xl border border-indigo/25 bg-bg p-6">
+              <EqualizerLoader
+                size="md"
+                label="Synthesizing module study guide…"
+                slowHint="The server is waking up. This can take up to a minute."
+              />
+            </div>
+          )}
 
           <div className="mt-4 overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
@@ -361,9 +394,9 @@ function AiDeskContent() {
                             type="button"
                             disabled={synthBusyKey === key}
                             onClick={() => handleSynthesize(sub.id, mod.number)}
-                            className="rounded-md border border-border bg-bg px-2.5 py-1 font-medium text-fg hover:bg-sunken disabled:opacity-50"
+                            className="inline-flex min-w-28 items-center justify-center rounded-md border border-border bg-bg px-2.5 py-1 font-medium text-fg hover:bg-sunken disabled:opacity-50"
                           >
-                            {synthBusyKey === key ? "Merging..." : "Synthesize"}
+                            {synthBusyKey === key ? <EqualizerLoader size="sm" label="Merging…" /> : "Synthesize"}
                           </button>
                         </td>
                       </tr>
@@ -402,7 +435,7 @@ function AiDeskContent() {
 
 export default function AiDeskPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-fg-muted">Loading AI Study Desk...</div>}>
+    <Suspense fallback={<EqualizerLoader fullScreen size="lg" label="Loading AI Study Desk…" />}>
       <AiDeskContent />
     </Suspense>
   );

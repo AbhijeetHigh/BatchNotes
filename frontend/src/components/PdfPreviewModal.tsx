@@ -1,11 +1,12 @@
 "use client";
 
-import { Loader2, X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchPdfPreviewUrl } from "@/lib/api";
 import type { NoteContribution } from "@/lib/subjects";
 import { formatFileSize } from "@/lib/utils";
 import { useAuth } from "@/components/AuthContext";
+import EqualizerLoader from "@/components/EqualizerLoader";
 
 declare global {
   interface Window {
@@ -208,15 +209,25 @@ export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
 
         <div ref={pageHostRef} className="relative flex-1 overflow-auto bg-sunken p-3"
           onContextMenu={(e) => e.preventDefault()} style={{ userSelect: "none" }}>
-          {loading ? <div className="flex h-full items-center justify-center gap-2.5 text-sm text-fg-muted"><Loader2 className="size-4 animate-spin text-primary" />Loading secure preview…</div>
-            : error ? <div className="flex h-full items-center justify-center p-6 text-center text-sm font-semibold text-danger">{error}</div>
+          {loading ? (
+            <EqualizerLoader
+              size="md"
+              label="Loading secure preview…"
+              slowHint="The server is waking up. This can take up to a minute."
+              className="h-full"
+            />
+          ) : error ? <div className="flex h-full items-center justify-center p-6 text-center text-sm font-semibold text-danger">{error}</div>
             : <div className="relative mx-auto w-fit shadow-lg">
                 <canvas ref={canvasRef} aria-label={`PDF page ${pageNumber}`} className="block bg-white" />
                 <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid grid-cols-2 grid-rows-3 overflow-hidden opacity-[0.17]">
                   {Array.from({ length: 6 }, (_, index) => <div key={index} className="flex items-center justify-center -rotate-[28deg] whitespace-nowrap text-center text-[10px] font-black tracking-widest text-slate-900">BATCHNOTES · VIEW ONLY · {watermark}</div>)}
                 </div>
               </div>}
-          {rendering && !loading && <div className="absolute right-5 top-5 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-semibold text-white">Rendering…</div>}
+          {rendering && !loading && (
+            <div className="absolute right-5 top-5 rounded-full bg-black/75 px-3 py-1 text-[10px] font-semibold text-white">
+              <EqualizerLoader size="sm" label="Rendering…" />
+            </div>
+          )}
         </div>
         <div className="border-t border-border bg-surface px-4 py-2 text-center text-[10px] text-fg-muted">
           View-only preview · Watermarked for {watermark} · Screenshots and external recording cannot be fully blocked on laptops.

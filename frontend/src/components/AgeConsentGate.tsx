@@ -1,11 +1,12 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Loader2, LogOut, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@/components/AuthContext";
 import { DeleteAccountModal } from "@/components/DeleteAccountModal";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { useToast } from "@/components/ToastProvider";
 import { PRIVACY_POLICY_META } from "@/content/privacyPolicy";
 import { acceptAgeConsent, clearBrowserStorageForAccountDeletion } from "@/lib/api";
@@ -142,13 +143,10 @@ export function AgeConsentGate() {
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex min-h-11 min-w-52 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {busy ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  <span>Saving confirmation...</span>
-                </>
+                <EqualizerLoader size="sm" label="Saving confirmation…" />
               ) : (
                 <>
                   <CheckCircle2 className="size-4" aria-hidden="true" />

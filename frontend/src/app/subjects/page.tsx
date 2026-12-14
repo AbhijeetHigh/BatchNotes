@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { AnimatedCategoryTabs, PageEnter } from "@/components/WorkspaceMotion";
@@ -269,7 +270,7 @@ function SubjectsContent() {
 
 export default function SubjectsPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-fg-muted">Loading subjects...</div>}>
+    <Suspense fallback={<EqualizerLoader fullScreen size="lg" label="Loading Subjects & Modules…" />}>
       <SubjectsContent />
     </Suspense>
   );

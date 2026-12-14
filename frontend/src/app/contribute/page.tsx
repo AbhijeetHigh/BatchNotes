@@ -15,6 +15,7 @@ import { Suspense, useCallback, useEffect, useState, type FormEvent } from "reac
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import EqualizerLoader from "@/components/EqualizerLoader";
 import { FileDropzone } from "@/components/FileDropzone";
 import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
 import { PdfPreviewModal } from "@/components/PdfPreviewModal";
@@ -434,37 +435,50 @@ function ContributeContent() {
               </label>
 
               {busy && (
-                <div className="space-y-1.5 rounded-lg border border-border bg-bg p-3">
-                  <div className="flex items-center justify-between text-xs font-medium text-fg">
-                    <span>
-                      {uploadPhase === "analyzing"
-                        ? "Saved to backend · Running AI verification…"
-                        : "Uploading PDF to FastAPI backend…"}
-                    </span>
-                    <span className="font-mono tabular-nums text-primary">
-                      {uploadPhase === "analyzing" ? "100%" : `${uploadProgress}%`}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-sunken">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all duration-200"
-                      style={{ width: `${uploadPhase === "analyzing" ? 100 : uploadProgress}%` }}
+                uploadPhase === "analyzing" ? (
+                  <div className="rounded-lg border border-border bg-bg p-4">
+                    <EqualizerLoader
+                      size="md"
+                      label="Reviewing your note…"
+                      slowHint="The server is waking up. This can take up to a minute."
                     />
                   </div>
-                </div>
+                ) : (
+                  <div className="space-y-1.5 rounded-lg border border-border bg-bg p-3">
+                    <div className="flex items-center justify-between text-xs font-medium text-fg">
+                      <span>Uploading PDF to FastAPI backend…</span>
+                      <span className="font-mono tabular-nums text-primary">{uploadProgress}%</span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-sunken">
+                      <div
+                        className="h-full rounded-full bg-primary transition-all duration-200"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )
               )}
 
               <button
                 type="submit"
                 disabled={busy}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
               >
-                <Upload className="size-4" aria-hidden="true" />
-                {busy
-                  ? uploadPhase === "analyzing"
-                    ? "Running AI Verification..."
-                    : `Uploading PDF (${uploadProgress}%)...`
-                  : "Upload & Contribute Notes"}
+                {busy ? (
+                  uploadPhase === "analyzing" ? (
+                    <EqualizerLoader size="sm" label="Reviewing your note…" />
+                  ) : (
+                    <>
+                      <Upload className="size-4" aria-hidden="true" />
+                      <span>Uploading PDF ({uploadProgress}%)...</span>
+                    </>
+                  )
+                ) : (
+                  <>
+                    <Upload className="size-4" aria-hidden="true" />
+                    <span>Upload &amp; Contribute Notes</span>
+                  </>
+                )}
               </button>
             </form>
           </section>
@@ -599,7 +613,7 @@ function ContributeContent() {
 
 export default function ContributePage() {
   return (
-    <Suspense fallback={<div className="p-8 text-sm text-fg-muted">Loading contributor form...</div>}>
+    <Suspense fallback={<EqualizerLoader fullScreen size="lg" label="Loading Contribute Notes…" />}>
       <ContributeContent />
     </Suspense>
   );
