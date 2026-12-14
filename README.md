@@ -241,7 +241,7 @@ batchnotes/
 ├── backend/
 │   ├── .env.example                          # Template for PORT, Firebase, CORS, Gemini/OpenAI, and DATABASE_URL
 │   ├── pytest.ini                            # Pytest discovery settings targeting tests/
-│   ├── requirements.txt                      # Python dependencies (FastAPI, Uvicorn, PyMuPDF, PyJWT, httpx, boto3, psycopg, pytest)
+│   ├── requirements.txt                      # Python dependencies (FastAPI, Uvicorn, PyMuPDF, PyJWT, httpx, boto3, psycopg, pytest,...)
 │   ├── app/
 |   |   ├── AI_pipeline_batchnotes/
 |   |   |   ├── PipelineComp/
@@ -253,7 +253,6 @@ batchnotes/
 |   |   |   |    ├── preprocess.py            # Processes page to make it clean and LLM/NLP readable
 |   |   |   |    ├── schemas.py               # Pydantic validation 
 |   |   |   |    └── validate.py              # calculates score and results
-|   |   |   └── requirements.txt              # Python dependencies for the ai pipeline
 │   │   ├── __init__.py                       # Marks backend/app as a Python package
 │   │   ├── ai.py                             # Async Gemini/OpenAI verification & module synthesis + heuristic fallback
 │   │   ├── auth.py                           # Firebase ID token signature/claim verifier (Google X.509) & onboarding checks
