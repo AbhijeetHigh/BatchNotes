@@ -243,6 +243,17 @@ batchnotes/
 │   ├── pytest.ini                            # Pytest discovery settings targeting tests/
 │   ├── requirements.txt                      # Python dependencies (FastAPI, Uvicorn, PyMuPDF, PyJWT, httpx, boto3, psycopg, pytest)
 │   ├── app/
+|   |   ├── AI_pipeline_batchnotes/
+|   |   |   ├── PipelineComp/
+|   |   |   |    ├── __init__.py              # Marks PipelineComp as a Python package
+|   |   |   |    ├── api.py                   # Returns result of the pipeline through FastApi
+|   |   |   |    ├── extract.py               # Extracts Title,Keywords,Summary
+|   |   |   |    ├── ocr.py                   # Transcripts the text from the page using LLM
+|   |   |   |    ├── pipline.py               # The main pipeline that processes the page to provide results
+|   |   |   |    ├── preprocess.py            # Processes page to make it clean and LLM/NLP readable
+|   |   |   |    ├── schemas.py               # Pydantic validation 
+|   |   |   |    └── validate.py              # calculates score and results
+|   |   |   └── requirements.txt              # Python dependencies for the ai pipeline
 │   │   ├── __init__.py                       # Marks backend/app as a Python package
 │   │   ├── ai.py                             # Async Gemini/OpenAI verification & module synthesis + heuristic fallback
 │   │   ├── auth.py                           # Firebase ID token signature/claim verifier (Google X.509) & onboarding checks
@@ -252,8 +263,6 @@ batchnotes/
 │   │   ├── object_storage.py                 # Dual PDF storage router (Hugging Face S3 buckets hf:// via boto3 + disk fallback)
 │   │   ├── pdf_utils.py                      # PDF extension/%PDF- header validation, filename sanitization, PyMuPDF text extraction
 │   │   └── subjects.py                       # Official 14 MAKAUT First-Year courses, modules/experiments, sections, AI statuses
-│   ├── tests/
-│   │   └── test_api.py                       # Pytest suite (auth verification, duplicate Student ID 409, PDF upload/download, 403 owner checks)
 │   ├── data/                                 # (Runtime generated) Local SQLite batchnotes.db storage
 │   └── uploads/                              # (Runtime generated) Local disk fallback directory for preserved PDFs
 │
