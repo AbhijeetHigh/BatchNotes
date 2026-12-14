@@ -99,7 +99,7 @@ def _register_and_upload(
     prof = client.put(
         "/api/v1/auth/me",
         headers=headers,
-        json={"fullName": full_name, "studentId": student_id, "section": section},
+        json={"fullName": full_name, "studentId": student_id, "section": section, "ageConfirmed": True},
     )
     assert prof.status_code == 200, prof.text
 
@@ -517,6 +517,13 @@ def test_delete_account_faculty_anonymizes_module_documents_and_stays_gone(tmp_p
         name="Prof Das",
         auth_time=now,
     )
+    consent = client.post(
+        "/api/v1/auth/age-consent",
+        headers={"Authorization": f"Bearer {faculty_tok}"},
+        json={"ageConfirmed": True},
+    )
+    assert consent.status_code == 200, consent.text
+
     synth = client.post(
         "/api/v1/ai/synthesize",
         headers={"Authorization": f"Bearer {faculty_tok}"},

@@ -112,6 +112,24 @@ export default function PrivacyPolicyPage() {
                   </Link>
                 </div>
               )}
+
+              {(section.id === "children-age" || section.id === "contact") && (
+                <div className="mt-4 flex flex-wrap gap-2.5 pt-1 print:hidden">
+                  {PRIVACY_POLICY_META.contactEmails.map((email) => (
+                    <a
+                      key={email}
+                      href={
+                        section.id === "children-age"
+                          ? `mailto:${email}?subject=${encodeURIComponent("Report Under-18 Account — BatchNotes")}`
+                          : `mailto:${email}?subject=${encodeURIComponent("BatchNotes Privacy Inquiry")}`
+                      }
+                      className="inline-flex min-h-10 items-center rounded-lg border border-border-strong bg-bg px-3 py-1.5 font-mono text-xs font-semibold text-primary transition-colors hover:bg-sunken"
+                    >
+                      {email}
+                    </a>
+                  ))}
+                </div>
+              )}
             </section>
           ))}
 

@@ -14,11 +14,11 @@ export interface PolicyPlaceholder {
 export const PRIVACY_POLICY_META = {
   lastUpdated: "2026-12-15",
   draftNotice:
-    "Draft Disclosure Notice: This privacy policy was drafted to match the BatchNotes codebase at the time of writing. It is technical documentation awaiting legal and maintainer review — it is not legal advice.",
-  operatorName: "TODO_OPERATOR_NAME",
-  address: "TODO_ADDRESS",
-  contactEmail: "TODO_CONTACT_EMAIL",
-  privacyOfficer: "TODO_PRIVACY_OFFICER",
+    "Draft Disclosure Notice: This privacy policy was drafted to match the BatchNotes codebase at the time of writing. Self-declaration via an 18+ confirmation checkbox is not verifiable parental consent. This document is technical disclosure copy awaiting legal review — it is not legal advice.",
+  operatorName: "Samriddha Majumder, Ashmit Samanta",
+  address: "Techno International New Town",
+  contactEmails: ["majumder.kol54@gmail.com", "ashmitsamanta2007@gmail.com"] as const,
+  privacyOfficer: "Samriddha Majumder, Ashmit Samanta",
 } as const;
 
 export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
@@ -26,13 +26,14 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     id: "data-we-collect",
     title: "1. What Data We Collect",
     paragraphs: [
-      "BatchNotes collects only the information needed to authenticate verified college users, organize uploaded study PDFs by syllabus module, and power optional study verification and synthesis.",
+      "BatchNotes collects only the information needed to authenticate verified college users, verify 18+ eligibility without collecting date of birth, organize uploaded study PDFs by syllabus module, and power optional study verification and synthesis.",
+      "Based on the application codebase, BatchNotes does not run third-party analytics SDKs, advertising trackers, or cross-site tracking cookies, and does not perform behavioural profiling.",
     ],
     bullets: [
       {
-        label: "Google Identity & Profile Data",
+        label: "Google Identity, Profile & Consent Data",
         detail:
-          "Firebase user ID (UID), verified college Google email address (@tint.edu.in for students or @tict.edu.in for faculty), email verification status, Google display name, authentication provider, derived account role (student or teacher), normalized uppercase Student ID, academic section (CSE 1–5 and supported engineering programmes), onboarding status, and account timestamps.",
+          "Firebase user ID (UID), verified college Google email address (@tint.edu.in for students or @tict.edu.in for faculty), email verification status, Google display name, authentication provider, derived account role (student or teacher), normalized uppercase Student ID, academic section (CSE 1–5 and supported engineering programmes), onboarding status, 18+ confirmation flag (age_confirmed), confirmation timestamp (age_confirmed_at), accepted privacy policy version (policy_version_accepted), and account timestamps. We do not collect your date of birth.",
       },
       {
         label: "Contributed Study Notes & PDF Files",
@@ -47,7 +48,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Browser Storage & Standard Network Metadata",
         detail:
-          "Browser theme preference (localStorage key batchnotes_theme), short-lived client caches (sessionStorage keys for notes, stats, and subjects), Firebase Web SDK session tokens, and standard HTTP request headers/IP addresses processed by web/API hosting and CDN infrastructure. BatchNotes does not load third-party analytics trackers or advertising cookies.",
+          "Browser theme preference (localStorage key batchnotes_theme), short-lived client caches (sessionStorage keys for notes, stats, and subjects), Firebase Web SDK session tokens, and standard HTTP request headers/IP addresses handled transiently by web/API hosting and CDN infrastructure.",
       },
     ],
   },
@@ -55,13 +56,13 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     id: "why-we-collect",
     title: "2. Why We Collect It",
     paragraphs: [
-      "Every data field collected by BatchNotes maps directly to a core academic collaboration workflow:",
+      "Every data field collected by BatchNotes maps directly to a core academic collaboration or compliance workflow:",
     ],
     bullets: [
       {
-        label: "Campus Access Control",
+        label: "Campus & 18+ Access Control",
         detail:
-          "Verifying Google ID tokens and college email domains ensures only authorized students and faculty access internal notes.",
+          "Verifying Google ID tokens and college email domains limits access to authorized campus users, while recording age_confirmed and policy_version_accepted enforces our 18+ rule without requesting or storing birthdates.",
       },
       {
         label: "Uniqueness & Attribution",
@@ -76,15 +77,15 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Ownership & Account Controls",
         detail:
-          "Contributor IDs enforce owner-only editing/deletion of uploaded notes and let you export your data (Export JSON) or delete your account.",
+          "Contributor IDs enforce owner-only editing/deletion of uploaded notes and let you export your data (Export JSON) or permanently delete your account.",
       },
     ],
   },
   {
     id: "how-data-is-used-and-ai",
-    title: "3. How Data Is Used (Including AI Review & OCR)",
+    title: "3. How Data Is Used (No Tracking/Ads & AI Review Rules)",
     paragraphs: [
-      "Your profile and uploaded notes are displayed to other authenticated BatchNotes users within the authorized campus hub (faculty accounts are scoped by subject/section permissions). Original uploaded PDF files are preserved unmodified.",
+      "BatchNotes never uses your personal data or notes for advertising, ad targeting, data brokerage, or behavioural profiling. Your profile and uploaded notes are displayed only to authenticated BatchNotes users within the authorized campus hub (faculty accounts are scoped by subject/section permissions). Original uploaded PDF files are preserved unmodified.",
       "When a user runs AI verification (/api/v1/ai/analyze) or when a faculty member runs module synthesis (/api/v1/ai/synthesize), note metadata, descriptions, optional source excerpts, and extracted PDF text are transmitted server-side to an external AI provider only if that provider's API key is configured on the backend:",
     ],
     bullets: [
@@ -109,7 +110,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     id: "third-party-processors",
     title: "4. Third-Party Processors",
     paragraphs: [
-      "Depending on deployment environment configuration, the following external services process requests or data on behalf of BatchNotes:",
+      "Depending on deployment environment configuration, the following infrastructure and AI services process requests or data for BatchNotes:",
     ],
     bullets: [
       {
@@ -180,8 +181,8 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     id: "retention",
     title: "6. Data Retention, Backups & Non-Recallable Data",
     paragraphs: [
-      "We retain your profile, uploaded notes, PDFs, and linked AI review data for as long as your BatchNotes account remains active, or until you delete individual contributions or your entire account.",
-      "When you delete your account, your DB note rows (including AI review JSON), uploaded PDFs in object storage/disk, your student/teacher profile row, and your Firebase Auth user are deleted. If an object-storage delete temporarily fails, a transient cleanup record (storage_cleanup_jobs) retains only the user UID and storage path until the retry completes, and the account is not marked deleted until all stored files are removed.",
+      "We retain your profile, 18+ consent record, uploaded notes, PDFs, and linked AI review data for as long as your BatchNotes account remains active, or until you delete individual contributions or your entire account.",
+      "When you delete your account, your profile record, uploaded note rows (including AI review JSON), uploaded PDFs in object storage/disk, faculty assignment rows, and Firebase Auth login are removed. If object-storage deletion temporarily fails, a transient cleanup record (storage_cleanup_jobs) retains only the user UID and storage path until the retry finishes, and the account is not marked deleted until stored files are deleted.",
     ],
     bullets: [
       {
@@ -192,7 +193,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Faculty-Synthesized Module Documents",
         detail:
-          "Multi-contributor module guides (module_documents) combine material from several students without per-line contributor pointers. Deleting an account removes/clears UID attribution on generated documents, while previously synthesized study guides stay available unless discarded by faculty.",
+          "Multi-contributor module guides (module_documents) combine material from several students without per-line contributor pointers. Deleting an account clears creator/reviewer UID attribution on generated documents, while previously synthesized study guides stay available unless discarded by faculty.",
       },
       {
         label: "Copies Exported or Shared Outside Control",
@@ -210,7 +211,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     id: "your-rights",
     title: "7. Your Rights (Access, Correction & Deletion)",
     paragraphs: [
-      "You can exercise the following controls directly in BatchNotes or by contacting the maintainer:",
+      "You can exercise the following controls directly in BatchNotes or by contacting Samriddha Majumder or Ashmit Samanta:",
     ],
     bullets: [
       {
@@ -226,16 +227,24 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Deletion",
         detail:
-          "Delete individual notes anytime via Notes Library / Contribute, or permanently delete your entire account in My Profile → Danger zone → Delete my account (requires typing DELETE and fresh re-authentication). If you cannot log in, follow the email instructions on the Account Deletion page (/account-deletion).",
+          "Delete individual notes anytime via Notes Library / Contribute, or permanently delete your entire account in My Profile → Danger zone → Delete my account (requires typing DELETE and fresh re-authentication). If you decline our 18+ confirmation gate or cannot sign in, you can still delete your account in-app or email majumder.kol54@gmail.com / ashmitsamanta2007@gmail.com (see /account-deletion).",
       },
     ],
   },
   {
     id: "children-age",
-    title: "8. Children and Minimum Age Eligibility",
+    title: "8. Minimum Age (18+ Only) & Reporting Under-18 Accounts",
     paragraphs: [
-      "BatchNotes enforces campus-only Google login (@tint.edu.in and @tict.edu.in) intended for enrolled engineering students and faculty rather than general audiences or children.",
-      "Minimum eligible age statement for this deployment: TODO_MINIMUM_AGE (TODO_VERIFY with institutional/store policy before publishing; do not assume eligibility without maintainer confirmation). If you believe a minor under the applicable minimum age submitted personal data inappropriately, contact TODO_CONTACT_EMAIL for prompt review and removal.",
+      "BatchNotes is strictly for individuals aged 18 years or older. The service is not directed at anyone under 18, and we do not knowingly collect or process personal data from individuals under 18.",
+      "During signup, onboarding, and one-time confirmation for existing accounts, users must explicitly check an unchecked confirmation box stating they are 18 or older and have read this Privacy Policy. We do not collect dates of birth. Protected workspace endpoints remain blocked server-side until age_confirmed is true.",
+      "If we discover or are notified that an account belongs to someone under 18, we will promptly delete the account, uploaded PDFs, notes, and associated profile records. Note that self-declaration via checkbox is not verifiable parental consent.",
+    ],
+    bullets: [
+      {
+        label: "How to Report an Under-18 Account",
+        detail:
+          "Parents, guardians, faculty, or students who believe someone under 18 created a BatchNotes account should contact majumder.kol54@gmail.com or ashmitsamanta2007@gmail.com with the subject 'Report Under-18 Account — BatchNotes' and any identifying account details (such as the college email or Student ID) for prompt deletion.",
+      },
     ],
   },
   {
@@ -248,7 +257,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Cryptographic Token & Domain Verification",
         detail:
-          "Protected backend routes verify Firebase RS256 ID tokens against Google's X.509 certificates, enforce Google provider verification, and restrict access strictly to verified @tint.edu.in and @tict.edu.in accounts.",
+          "Protected backend routes verify Firebase RS256 ID tokens against Google's X.509 certificates, enforce Google provider verification, restrict access strictly to verified @tint.edu.in and @tict.edu.in accounts, and require age_confirmed before returning or modifying notes.",
       },
       {
         label: "Ownership & Deletion Protections",
@@ -266,33 +275,31 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     id: "changes",
     title: "10. Changes to This Policy",
     paragraphs: [
-      "When this Privacy Policy is updated, we revise the \"Last updated\" date at the top of this page. Material changes will be communicated via TODO_POLICY_NOTICE_METHOD (TODO_VERIFY).",
+      "When this Privacy Policy is updated, we revise the \"Last updated\" date and policy version identifier (currently 2026-12-15). Material changes will be communicated via TODO_POLICY_NOTICE_METHOD (TODO_VERIFY).",
     ],
   },
   {
     id: "contact",
     title: "11. Contact Information",
     paragraphs: [
-      "For privacy questions, data access/correction help, or offline account deletion requests when you cannot sign in, reach out using the maintainer contact details below:",
+      "For privacy questions, data access/correction help, under-18 account reports, or email-based account deletion requests, contact the BatchNotes maintainers:",
     ],
     bullets: [
-      { label: "Operator / Maintainer", detail: "TODO_OPERATOR_NAME" },
-      { label: "Mailing / Campus Address", detail: "TODO_ADDRESS" },
-      { label: "Privacy Contact Email", detail: "TODO_CONTACT_EMAIL" },
-      { label: "Privacy / Data Contact Person", detail: "TODO_PRIVACY_OFFICER" },
+      { label: "Maintainers Operating BatchNotes", detail: "Samriddha Majumder, Ashmit Samanta" },
+      { label: "Campus / Mailing Address", detail: "Techno International New Town" },
+      {
+        label: "Privacy Contact Emails",
+        detail: "majumder.kol54@gmail.com, ashmitsamanta2007@gmail.com",
+      },
+      { label: "Named Privacy Contact Persons", detail: "Samriddha Majumder, Ashmit Samanta" },
     ],
   },
 ];
 
 export const POLICY_PLACEHOLDERS: PolicyPlaceholder[] = [
-  { token: "TODO_CONTACT_EMAIL", meaning: "Monitored email inbox for privacy questions & manual deletion requests" },
-  { token: "TODO_OPERATOR_NAME", meaning: "Legal entity, college department, club, or maintainer name operating BatchNotes" },
-  { token: "TODO_ADDRESS", meaning: "Physical or institutional mailing address for disclosures" },
-  { token: "TODO_PRIVACY_OFFICER", meaning: "Named contact person or role responsible for privacy requests" },
-  { token: "TODO_MINIMUM_AGE", meaning: "Verified minimum user age / minor consent statement (e.g. 18+ or regional consent threshold)" },
   { token: "TODO_BACKUP_RETENTION", meaning: "Actual snapshot retention window of Render / PostgreSQL / object storage backups" },
   { token: "TODO_LOG_RETENTION", meaning: "Actual retention window for Render HTTP and server runtime logs" },
-  { token: "TODO_DELETION_RESPONSE_DAYS", meaning: "SLA window (e.g. 7 business days) for manual email deletion requests" },
+  { token: "TODO_DELETION_RESPONSE_DAYS", meaning: "Response SLA (e.g. 7 business days) for manual email deletion requests" },
   { token: "TODO_POSTGRES_PROVIDER", meaning: "Managed PostgreSQL vendor name (if DATABASE_URL is enabled in production)" },
   { token: "TODO_FIREBASE_REGION / TODO_HOSTING_REGION / TODO_DATABASE_REGION", meaning: "Exact cloud deployment regions configured in Firebase, Render, PostgreSQL, and S3" },
   { token: "TODO_POLICY_NOTICE_METHOD / TODO_VERIFY", meaning: "Verify deployment host (Vercel vs static export) and notice channel for policy updates" },

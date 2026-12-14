@@ -29,6 +29,7 @@ class Settings:
     reauth_max_age_seconds: int = 300
     account_delete_rate_limit: int = 5
     account_delete_rate_window_seconds: int = 60
+    policy_version: str = "2026-12-15"
 
     @property
     def has_live_ai_key(self) -> bool:
@@ -72,4 +73,5 @@ class Settings:
             reauth_max_age_seconds=max(60, int(os.getenv("REAUTH_MAX_AGE_SECONDS", "300"))),
             account_delete_rate_limit=max(1, int(os.getenv("ACCOUNT_DELETE_RATE_LIMIT", "5"))),
             account_delete_rate_window_seconds=max(10, int(os.getenv("ACCOUNT_DELETE_RATE_WINDOW_SECONDS", "60"))),
+            policy_version=os.getenv("POLICY_VERSION", "2026-12-15").strip() or "2026-12-15",
         )

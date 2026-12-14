@@ -292,13 +292,38 @@ export async function fetchSubjects(): Promise<Subject[]> {
 }
 
 export async function fetchMe(user?: import("firebase/auth").User | null) {
-  return apiRequest<{ user: StudentProfile; needsProfileCompletion: boolean }>("/auth/me", {}, user);
+  return apiRequest<{
+    user: StudentProfile;
+    needsProfileCompletion: boolean;
+    needsAgeConfirmation?: boolean;
+    policyVersion?: string;
+  }>("/auth/me", {}, user);
 }
 
-export async function saveProfile(payload: { fullName: string; studentId: string; section: string }) {
-  return apiRequest<{ user: StudentProfile; needsProfileCompletion: boolean }>("/auth/me", {
+export async function saveProfile(payload: {
+  fullName: string;
+  studentId: string;
+  section: string;
+  ageConfirmed?: boolean;
+}) {
+  return apiRequest<{
+    user: StudentProfile;
+    needsProfileCompletion: boolean;
+    needsAgeConfirmation?: boolean;
+  }>("/auth/me", {
     method: "PUT",
     body: JSON.stringify(payload),
+  });
+}
+
+export async function acceptAgeConsent(ageConfirmed: boolean) {
+  return apiRequest<{
+    user: StudentProfile;
+    needsProfileCompletion: boolean;
+    needsAgeConfirmation: boolean;
+  }>("/auth/age-consent", {
+    method: "POST",
+    body: JSON.stringify({ ageConfirmed }),
   });
 }
 

@@ -36,6 +36,9 @@ export interface StudentProfile {
   studentId: string;
   section: string;
   profileCompleted: boolean;
+  ageConfirmed?: boolean;
+  ageConfirmedAt?: string;
+  policyVersionAccepted?: string;
   createdAt?: string;
   updatedAt?: string;
 }

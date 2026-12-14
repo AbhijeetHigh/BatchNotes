@@ -105,6 +105,12 @@ def needs_profile_completion(student: dict | None) -> bool:
     )
 
 
+def needs_age_confirmation(student: dict | None) -> bool:
+    if not student:
+        return True
+    return not bool(student.get("ageConfirmed"))
+
+
 def extract_provider(claims: dict) -> str:
     fb = claims.get("firebase")
     if isinstance(fb, dict) and fb.get("sign_in_provider") == "google.com":

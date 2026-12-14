@@ -16,6 +16,7 @@ interface AuthContextValue {
   user: StudentProfile | null;
   loading: boolean;
   needsProfileCompletion: boolean;
+  needsAgeConfirmation: boolean;
   backendError: string | null;
   refreshProfile: () => Promise<StudentProfile | null>;
   syncProfile: () => Promise<ProfileSyncResult>;
@@ -137,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         loading,
         needsProfileCompletion: !!user && isProfileIncomplete(user),
+        needsAgeConfirmation: !!user && !user.ageConfirmed,
         backendError,
         refreshProfile,
         syncProfile,

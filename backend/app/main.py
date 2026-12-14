@@ -24,6 +24,7 @@ from .auth import (
     extract_provider,
     has_firebase_delete_config,
     is_fresh_auth,
+    needs_age_confirmation,
     needs_profile_completion,
 )
 from .config import Settings
@@ -37,6 +38,11 @@ class ProfileUpdateBody(BaseModel):
     fullName: str = ""
     studentId: str = ""
     section: str = ""
+    ageConfirmed: bool = False
+
+
+class AgeConsentBody(BaseModel):
+    ageConfirmed: bool = False
 
 
 class NoteUpdateBody(BaseModel):
@@ -214,12 +220,23 @@ def create_app(
             "studentId": "",
             "section": "",
             "profileCompleted": role == "teacher",
+            "ageConfirmed": False,
+            "ageConfirmedAt": "",
+            "policyVersionAccepted": "",
             "createdAt": "",
             "updatedAt": "",
         }, token
 
     def require_user(request: Request) -> dict:
         return _authenticate_request(request, auto_provision_teacher=True)[1]
+
+    def require_confirmed_user(user: dict = Depends(require_user)) -> dict:
+        if needs_age_confirmation(user):
+            raise HTTPException(
+                status_code=403,
+                detail="Confirm that you are 18 or older and have read the Privacy Policy before accessing BatchNotes.",
+            )
+        return user
 
     def _teacher_assignments(user: dict) -> list[dict]:
         """Faculty-domain accounts can access every subject and section; no named roster is required."""
@@ -302,7 +319,77 @@ def create_app(
 
     @app.get("/api/v1/auth/me")
     async def get_me(user: dict = Depends(require_user)) -> dict:
-        return {"ok": True, "user": user, "needsProfileCompletion": needs_profile_completion(user)}
+        return {
+            "ok": True,
+            "user": user,
+            "needsProfileCompletion": needs_profile_completion(user),
+            "needsAgeConfirmation": needs_age_confirmation(user),
+            "policyVersion": cfg.policy_version,
+        }
+
+    @app.post("/api/v1/auth/age-consent")
+    async def accept_age_consent(body: AgeConsentBody, user: dict = Depends(require_user)) -> dict:
+        if not body.ageConfirmed:
+            raise HTTPException(
+                status_code=400,
+                detail="You must confirm that you are 18 or older and have read the Privacy Policy.",
+            )
+        now = _now_iso()
+        uid = user["id"]
+        with db.connect() as conn:
+            existing = conn.execute(
+                "SELECT created_at, age_confirmed, age_confirmed_at, policy_version_accepted FROM students WHERE id = ?",
+                (uid,),
+            ).fetchone()
+            if existing:
+                already_confirmed = bool(existing["age_confirmed"]) and bool(existing["age_confirmed_at"])
+                next_at = existing["age_confirmed_at"] if already_confirmed else now
+                next_version = (
+                    existing["policy_version_accepted"]
+                    if already_confirmed and existing["policy_version_accepted"]
+                    else cfg.policy_version
+                )
+                conn.execute(
+                    """
+                    UPDATE students
+                    SET age_confirmed = TRUE,
+                        age_confirmed_at = ?,
+                        policy_version_accepted = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (next_at, next_version, now, uid),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO students (
+                        id, provider, full_name, email, role, student_id, section,
+                        profile_completed, age_confirmed, age_confirmed_at, policy_version_accepted,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, '', '', ?, TRUE, ?, ?, ?, ?)
+                    """,
+                    (
+                        uid,
+                        user["provider"],
+                        user["fullName"],
+                        user["email"],
+                        user["role"],
+                        user["role"] == "teacher",
+                        now,
+                        cfg.policy_version,
+                        now,
+                        now,
+                    ),
+                )
+            row = conn.execute("SELECT * FROM students WHERE id = ?", (uid,)).fetchone()
+        updated = db.student_row_to_dict(row)
+        return {
+            "ok": True,
+            "user": updated,
+            "needsProfileCompletion": needs_profile_completion(updated),
+            "needsAgeConfirmation": needs_age_confirmation(updated),
+        }
 
     @app.put("/api/v1/auth/me")
     async def put_me(body: ProfileUpdateBody, user: dict = Depends(require_user)) -> dict:
@@ -327,28 +414,70 @@ def create_app(
         now = _now_iso()
         try:
             with db.connect() as conn:
-                existing = conn.execute("SELECT created_at FROM students WHERE id = ?", (user["id"],)).fetchone()
+                existing = conn.execute(
+                    "SELECT created_at, age_confirmed, age_confirmed_at, policy_version_accepted FROM students WHERE id = ?",
+                    (user["id"],),
+                ).fetchone()
+                already_confirmed = bool(existing and existing["age_confirmed"])
+                if not already_confirmed and not body.ageConfirmed:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Please confirm that you are 18 or older and have read the Privacy Policy.",
+                    )
                 created_at = existing["created_at"] if existing else now
+                confirmed_at = (
+                    existing["age_confirmed_at"]
+                    if already_confirmed and existing["age_confirmed_at"]
+                    else now
+                )
+                accepted_version = (
+                    existing["policy_version_accepted"]
+                    if already_confirmed and existing["policy_version_accepted"]
+                    else cfg.policy_version
+                )
                 conn.execute(
                     """
-                    INSERT INTO students (id, provider, full_name, email, role, student_id, section, profile_completed, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, 'student', ?, ?, TRUE, ?, ?)
+                    INSERT INTO students (
+                        id, provider, full_name, email, role, student_id, section,
+                        profile_completed, age_confirmed, age_confirmed_at, policy_version_accepted,
+                        created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, 'student', ?, ?, TRUE, TRUE, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         full_name = excluded.full_name,
                         email = CASE WHEN excluded.email != '' THEN excluded.email ELSE students.email END,
                         student_id = excluded.student_id,
                         section = excluded.section,
                         profile_completed = TRUE,
+                        age_confirmed = TRUE,
+                        age_confirmed_at = CASE WHEN students.age_confirmed_at != '' THEN students.age_confirmed_at ELSE excluded.age_confirmed_at END,
+                        policy_version_accepted = CASE WHEN students.policy_version_accepted != '' THEN students.policy_version_accepted ELSE excluded.policy_version_accepted END,
                         updated_at = excluded.updated_at
                     """,
-                    (user["id"], user["provider"], clean_name, user["email"], clean_id, clean_section, created_at, now),
+                    (
+                        user["id"],
+                        user["provider"],
+                        clean_name,
+                        user["email"],
+                        clean_id,
+                        clean_section,
+                        confirmed_at,
+                        accepted_version,
+                        created_at,
+                        now,
+                    ),
                 )
                 row = conn.execute("SELECT * FROM students WHERE id = ?", (user["id"],)).fetchone()
         except db.integrity_error:
             raise HTTPException(status_code=409, detail="This Student ID is already registered to another student.")
 
         updated = db.student_row_to_dict(row)
-        return {"ok": True, "user": updated, "needsProfileCompletion": False}
+        return {
+            "ok": True,
+            "user": updated,
+            "needsProfileCompletion": False,
+            "needsAgeConfirmation": False,
+        }
 
     @app.delete("/api/v1/account")
     async def delete_account(request: Request) -> dict:
@@ -484,7 +613,7 @@ def create_app(
         }
 
     @app.get("/api/v1/notes/stats")
-    async def note_stats(user: dict = Depends(require_user)) -> dict:
+    async def note_stats(user: dict = Depends(require_confirmed_user)) -> dict:
         return {"ok": True, "stats": db.get_stats(user["id"])}
 
     @app.get("/api/v1/notes")
@@ -495,7 +624,7 @@ def create_app(
         module: int = Query(default=0),
         aiStatus: str | None = None,
         contributorId: str | None = None,
-        user: dict = Depends(require_user),
+        user: dict = Depends(require_confirmed_user),
     ) -> dict:
         clauses: list[str] = []
         args: list[object] = []
@@ -557,7 +686,7 @@ def create_app(
         description: str = Form(""),
         sourceText: str = Form(""),
         file: UploadFile = File(...),
-        user: dict = Depends(require_user),
+        user: dict = Depends(require_confirmed_user),
     ) -> dict:
         if user.get("role") != "student":
             raise HTTPException(status_code=403, detail="Only student accounts can upload contributions.")
@@ -657,7 +786,7 @@ def create_app(
         return {"ok": True, "note": db.note_row_to_dict(row, include_extracted_text=True)}
 
     @app.get("/api/v1/notes/{note_id}")
-    async def get_note(note_id: str, user: dict = Depends(require_user)) -> dict:
+    async def get_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
             row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
         if not row or (user.get("role") == "teacher" and not _teacher_can_access(user, row["subject_id"], row["contributor_section"])):
@@ -665,7 +794,7 @@ def create_app(
         return {"ok": True, "note": db.note_row_to_dict(row, include_extracted_text=True)}
 
     @app.patch("/api/v1/notes/{note_id}")
-    async def update_note(note_id: str, body: NoteUpdateBody, user: dict = Depends(require_user)) -> dict:
+    async def update_note(note_id: str, body: NoteUpdateBody, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
             row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
             if not row:
@@ -726,7 +855,7 @@ def create_app(
     @app.get("/api/v1/notes/{note_id}/preview")
     async def preview_note(
         note_id: str,
-        user: dict = Depends(require_user),
+        user: dict = Depends(require_confirmed_user),
     ) -> Response:
         with db.connect() as conn:
             row = conn.execute("SELECT file_name, storage_rel_path, subject_id, contributor_section FROM notes WHERE id = ?", (note_id,)).fetchone()
@@ -751,7 +880,7 @@ def create_app(
         )
 
     @app.delete("/api/v1/notes/{note_id}")
-    async def delete_note(note_id: str, user: dict = Depends(require_user)) -> dict:
+    async def delete_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
             row = conn.execute(
                 "SELECT contributor_id, storage_rel_path FROM notes WHERE id = ?", (note_id,)
@@ -772,7 +901,7 @@ def create_app(
         return {"ok": True, "deleted": True, "id": note_id}
 
     @app.post("/api/v1/ai/analyze")
-    async def analyze_note(body: AnalyzeBody, user: dict = Depends(require_user)) -> dict:
+    async def analyze_note(body: AnalyzeBody, user: dict = Depends(require_confirmed_user)) -> dict:
         note_id = body.noteId.strip()
         if not note_id:
             raise HTTPException(status_code=400, detail="noteId is required.")
@@ -841,7 +970,7 @@ def create_app(
         return response
 
     @app.post("/api/v1/ai/synthesize")
-    async def synthesize(body: SynthesizeBody, user: dict = Depends(require_user)) -> dict:
+    async def synthesize(body: SynthesizeBody, user: dict = Depends(require_confirmed_user)) -> dict:
         if user.get("role") != "teacher":
             raise HTTPException(status_code=403, detail="Only faculty accounts can start module-level synthesis.")
         subject = SUBJECT_BY_ID.get(body.subjectId.strip().lower())
@@ -940,7 +1069,7 @@ def create_app(
     async def list_module_documents(
         subjectId: str | None = None,
         moduleNumber: int = Query(default=0),
-        user: dict = Depends(require_user),
+        user: dict = Depends(require_confirmed_user),
     ) -> dict:
         clauses = []
         args: list[object] = []
@@ -972,7 +1101,7 @@ def create_app(
     async def review_module_document(
         document_id: str,
         body: ModuleDocumentReviewBody,
-        user: dict = Depends(require_user),
+        user: dict = Depends(require_confirmed_user),
     ) -> dict:
         if user.get("role") != "teacher":
             raise HTTPException(status_code=403, detail="Only faculty accounts can publish or discard generated module notes.")

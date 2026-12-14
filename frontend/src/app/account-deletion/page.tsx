@@ -72,11 +72,22 @@ export default function AccountDeletionPage() {
                 </h2>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-fg-muted">
-                If you graduated, lost access to your college Google account, or cannot complete in-app re-authentication, email your deletion request to:
+                If you graduated, lost access to your college Google account, want to report an under-18 account, or cannot complete in-app re-authentication, email your request to our privacy maintainers (Samriddha Majumder &amp; Ashmit Samanta, Techno International New Town):
               </p>
 
-              <div className="mt-3 rounded-xl border border-border bg-sunken px-4 py-3 font-mono text-sm font-bold text-fg">
-                TODO_CONTACT_EMAIL
+              <div className="mt-3 flex flex-col gap-2 rounded-xl border border-border bg-sunken px-4 py-3 font-mono text-xs font-bold text-fg sm:text-sm">
+                <a
+                  href="mailto:majumder.kol54@gmail.com?subject=BatchNotes%20Account%20Deletion%20Request"
+                  className="text-primary underline underline-offset-2 hover:opacity-80"
+                >
+                  majumder.kol54@gmail.com
+                </a>
+                <a
+                  href="mailto:ashmitsamanta2007@gmail.com?subject=BatchNotes%20Account%20Deletion%20Request"
+                  className="text-primary underline underline-offset-2 hover:opacity-80"
+                >
+                  ashmitsamanta2007@gmail.com
+                </a>
               </div>
 
               <p className="mt-4 text-sm font-semibold text-fg">Include these details so we can verify ownership:</p>
@@ -113,7 +124,7 @@ export default function AccountDeletionPage() {
             <div>
               <h3 className="text-sm font-bold text-fg">Permanently deleted</h3>
               <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
-                <li>Your profile record (name, college email, Student ID, section, role, timestamps)</li>
+                <li>Your profile record (name, college email, Student ID, section, role, 18+ confirmation record, timestamps)</li>
                 <li>Every note contribution you created, extracted PDF/OCR text, and AI review outputs</li>
                 <li>All PDF files you uploaded from server disk or Hugging Face S3 object storage</li>
                 <li>Any faculty assignment entries and your creator/reviewer UID references on generated module documents</li>
@@ -144,8 +155,7 @@ export default function AccountDeletionPage() {
             Maintainer Placeholders to Fill Before Publication
           </h2>
           <p className="mt-1 text-fg-muted">
-            Replace the following placeholders in this page before store submission: <span className="font-mono text-fg">TODO_CONTACT_EMAIL</span>,{" "}
-            <span className="font-mono text-fg">TODO_DELETION_RESPONSE_DAYS</span>,{" "}
+            Replace the following placeholders in this page before store submission: <span className="font-mono text-fg">TODO_DELETION_RESPONSE_DAYS</span>,{" "}
             <span className="font-mono text-fg">TODO_BACKUP_RETENTION</span>, and{" "}
             <span className="font-mono text-fg">TODO_LOG_RETENTION</span>. This page is informational draft copy and not legal advice. For full data processing details, review our{" "}
             <Link href="/privacy" className="font-bold text-primary underline underline-offset-2 hover:opacity-80">
