@@ -42,7 +42,7 @@ export default function DashboardPage() {
     });
   }, [user]);
 
-  if (user?.role === "teacher") {
+  if (user?.role === "faculty" || user?.role === "teacher") {
     return (
       <AppShell title="Faculty Dashboard">
         <TeacherDashboard />

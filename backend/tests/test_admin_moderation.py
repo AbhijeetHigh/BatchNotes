@@ -54,7 +54,7 @@ def _make_settings(tmp_path: Path, **overrides) -> Settings:
         cors_origins=("http://localhost:3000",),
         firebase_web_api_key="test-web-api-key",
         policy_version="2026-12-15",
-        admin_uids=("uid_admin_1",),
+        super_admin_uids=("uid_admin_1",),
         admin_reauth_max_age_seconds=1800,
         report_rate_limit=5,
         report_rate_window_seconds=60,
@@ -265,7 +265,7 @@ def test_moderation_hide_remove_restore_hides_from_normal_endpoints(tmp_path: Pa
     assert client.get(f"/api/v1/notes/{note_id}/preview", headers=auth_h).status_code == 404
     assert client.post("/api/v1/ai/analyze", headers=auth_h, json={"noteId": note_id}).status_code == 404
 
-    # Use a faculty-domain account (@tict.edu.in) to verify hidden notes are excluded from /ai/synthesize too.
+    # Use a faculty-domain account (@tict.edu.in) granted faculty role to verify hidden notes are excluded from /ai/synthesize too.
     teacher_tok = _mint_id_token(
         priv, project_id=cfg.firebase_project_id, uid="uid_teacher", email="prof@tict.edu.in", name="Prof"
     )
@@ -274,6 +274,20 @@ def test_moderation_hide_remove_restore_hides_from_normal_endpoints(tmp_path: Pa
             "/api/v1/auth/age-consent",
             headers={"Authorization": f"Bearer {teacher_tok}"},
             json={"ageConfirmed": True},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/admin/roles/grant",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={
+                "userId": "uid_teacher",
+                "role": "faculty",
+                "scopeType": "subject",
+                "scopeValue": "maths",
+                "reason": "Assign Maths faculty",
+            },
         ).status_code
         == 200
     )

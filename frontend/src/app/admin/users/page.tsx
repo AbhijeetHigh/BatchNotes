@@ -333,7 +333,13 @@ export default function AdminUsersPage() {
                     <td className="px-4 py-3 text-xs">
                       <p className="font-mono font-semibold text-fg">{u.studentId || "—"}</p>
                       <p className="text-fg-muted">
-                        {u.role === "teacher" ? "Faculty" : u.section || "Unassigned"}
+                        {u.role === "super_admin"
+                          ? "Super Admin"
+                          : u.role === "faculty" || u.role === "teacher"
+                            ? "Faculty"
+                            : u.role === "cr"
+                              ? `CR · ${u.section || "Unassigned"}`
+                              : u.section || "Unassigned"}
                       </p>
                     </td>
                     <td className="px-4 py-3 text-xs text-fg-muted">
@@ -378,7 +384,14 @@ export default function AdminUsersPage() {
                   <div>
                     <h3 className="font-display text-base font-bold text-fg">{u.fullName || "Unnamed User"}</h3>
                     <p className="font-mono text-xs text-fg-muted">
-                      {u.studentId || "No Student ID"} · {u.role === "teacher" ? "Faculty" : u.section || "—"}
+                      {u.studentId || "No Student ID"} ·{" "}
+                      {u.role === "super_admin"
+                        ? "Super Admin"
+                        : u.role === "faculty" || u.role === "teacher"
+                          ? "Faculty"
+                          : u.role === "cr"
+                            ? `CR · ${u.section || "—"}`
+                            : u.section || "—"}
                     </p>
                   </div>
                   {u.suspended ? (
@@ -515,7 +528,13 @@ export default function AdminUsersPage() {
                       <div>
                         <dt className="text-fg-subtle">Section / Role</dt>
                         <dd className="text-fg">
-                          {selectedUser.role === "teacher" ? "Faculty" : selectedUser.section || "—"}
+                          {selectedUser.role === "super_admin"
+                            ? "Super Admin"
+                            : selectedUser.role === "faculty" || selectedUser.role === "teacher"
+                              ? "Faculty"
+                              : selectedUser.role === "cr"
+                                ? `CR · ${selectedUser.roleScopeValue || selectedUser.section || "—"}`
+                                : selectedUser.section || "—"}
                         </dd>
                       </div>
                       <div>

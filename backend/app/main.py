@@ -32,6 +32,17 @@ from .auth import (
 from .config import Settings
 from .db import Database
 from .pdf_utils import extract_pdf_text, read_upload_limited, render_markdown_pdf, validate_pdf_upload
+from .permissions import (
+    RoleCache,
+    authorize,
+    build_faculty_note_scope_sql,
+    can,
+    faculty_allowed_sections_for_subject,
+    faculty_assigned_subject_ids,
+    is_env_super_admin,
+    resolve_effective_role,
+    validate_role_assignment,
+)
 from .subjects import SECTIONS, STATUS_PENDING, SUBJECTS, SUBJECT_BY_ID, get_module
 from .object_storage import delete_note_pdf, download_filename_header, huggingface_storage_enabled, read_note_pdf, store_note_pdf
 
@@ -95,6 +106,20 @@ class TakedownNoteBody(BaseModel):
 
 class SuspendUserBody(BaseModel):
     action: str = ""
+    reason: str = ""
+
+
+class RoleGrantBody(BaseModel):
+    userId: str = ""
+    role: str = ""
+    scopeType: str = ""
+    scopeValue: str = ""
+    expiresAt: str = ""
+    reason: str = ""
+
+
+class RoleRevokeBody(BaseModel):
+    userId: str = ""
     reason: str = ""
 
 
@@ -170,9 +195,11 @@ def create_app(
         "generatedAt": "",
         "payload": None,
     }
+    role_cache = RoleCache(ttl_seconds=cfg.role_cache_ttl_seconds)
 
     app = FastAPI(title="BatchNotes API", version="2.0.0")
     app.state.database = db
+    app.state.role_cache = role_cache
 
     @app.middleware("http")
     async def admin_route_guard(request: Request, call_next):
@@ -205,21 +232,6 @@ def create_app(
         detail = f"{field}: {msg}" if field else str(msg)
         return JSONResponse(status_code=400, content={"ok": False, "error": detail})
 
-    def _is_admin_identity(
-        uid: str,
-        email: str,
-        email_verified: bool,
-        sign_in_provider: str | None,
-    ) -> bool:
-        if uid and uid in cfg.admin_uids:
-            return True
-        return (
-            sign_in_provider == "google.com"
-            and email_verified is True
-            and bool(email)
-            and email.lower() in cfg.admin_emails
-        )
-
     def _authenticate_request(
         request: Request,
         auto_provision_teacher: bool = True,
@@ -236,44 +248,43 @@ def create_app(
         email = str(claims.get("email") or "").strip().lower()
         name = str(claims.get("name") or "").strip() or (email.split("@")[0] if "@" in email else "College User")
 
-        # A verified college email is the primary source of student/faculty roles;
-        # explicitly allowlisted verified Google admin accounts are permitted without student domain onboarding.
         firebase_claims = claims.get("firebase")
         sign_in_provider = firebase_claims.get("sign_in_provider") if isinstance(firebase_claims, dict) else None
+        email_verified = claims.get("email_verified") is True
         if sign_in_provider != "google.com":
             raise HTTPException(status_code=403, detail="BatchNotes access requires Google sign-in with a verified college account.")
-        if claims.get("email_verified") is not True or "@" not in email:
+        if not email_verified or "@" not in email:
             raise HTTPException(status_code=403, detail="Use a verified college Google account to access BatchNotes.")
         email_domain = email.rsplit("@", 1)[1]
-        is_allowlisted_admin = _is_admin_identity(
-            uid,
-            email,
-            claims.get("email_verified") is True,
-            sign_in_provider,
-        )
-        if email_domain == cfg.student_email_domain:
-            role = "student"
-        elif email_domain == cfg.teacher_email_domain or is_allowlisted_admin:
-            role = "teacher"
-        else:
+        env_super_admin = is_env_super_admin(cfg, uid, email, email_verified, sign_in_provider)
+        if not env_super_admin and email_domain not in (cfg.student_email_domain, cfg.teacher_email_domain):
             raise HTTPException(status_code=403, detail="Only authorised @tint.edu.in student and @tict.edu.in faculty accounts can access BatchNotes.")
 
         now = _now_iso()
+        role_info = resolve_effective_role(
+            db, cfg, role_cache, uid, email, email_verified, sign_in_provider, now_iso=now
+        )
+        effective_role = role_info["role"]
+        skip_profile = (
+            effective_role in ("faculty", "super_admin")
+            or email_domain == cfg.teacher_email_domain
+        )
+
         with db.connect() as conn:
             row = conn.execute("SELECT * FROM students WHERE id = ?", (uid,)).fetchone()
             if row:
                 conn.execute(
                     "UPDATE students SET role = ?, full_name = CASE WHEN ? != '' THEN ? ELSE full_name END, email = CASE WHEN ? != '' THEN ? ELSE email END, updated_at = ? WHERE id = ?",
-                    (role, name, name, email, email, now, uid),
+                    (effective_role, name, name, email, email, now, uid),
                 )
                 row = conn.execute("SELECT * FROM students WHERE id = ?", (uid,)).fetchone()
-            elif role == "teacher" and auto_provision_teacher:
+            elif skip_profile and auto_provision_teacher:
                 conn.execute(
                     """
                     INSERT INTO students (id, provider, full_name, email, role, student_id, section, profile_completed, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, 'teacher', '', '', TRUE, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, '', '', TRUE, ?, ?)
                     """,
-                    (uid, extract_provider(claims), name, email, now, now),
+                    (uid, extract_provider(claims), name, email, effective_role, now, now),
                 )
                 row = conn.execute("SELECT * FROM students WHERE id = ?", (uid,)).fetchone()
 
@@ -284,8 +295,9 @@ def create_app(
                     detail="Your BatchNotes account has been suspended. Contact batchnotes maintainers if you believe this is an error.",
                 )
             account = db.student_row_to_dict(row, min_age=cfg.min_age)
-            account["role"] = role
-            if role == "teacher":
+            account.update(role_info)
+            account["skipProfileCompletion"] = skip_profile
+            if skip_profile:
                 account["profileCompleted"] = True
             if not account["email"] and email:
                 account["email"] = email
@@ -293,23 +305,26 @@ def create_app(
                 account["fullName"] = name
             return claims, account, token
 
-        return claims, {
+        fallback = {
             "id": uid,
             "provider": extract_provider(claims),
             "fullName": name,
             "email": email,
-            "role": role,
             "studentId": "",
             "section": "",
-            "profileCompleted": role == "teacher",
+            "profileCompleted": skip_profile,
+            "skipProfileCompletion": skip_profile,
             "ageConfirmedMin": 0,
             "ageConfirmed": False,
             "minAge": cfg.min_age,
             "ageConfirmedAt": "",
             "policyVersionAccepted": "",
+            "suspended": False,
             "createdAt": "",
             "updatedAt": "",
-        }, token
+        }
+        fallback.update(role_info)
+        return claims, fallback, token
 
     def require_user(request: Request) -> dict:
         return _authenticate_request(request, auto_provision_teacher=True)[1]
@@ -324,12 +339,7 @@ def create_app(
 
     def _require_admin_from_request(request: Request) -> tuple[dict, dict, str]:
         claims, user, raw_token = _authenticate_request(request, auto_provision_teacher=False)
-        uid = str(claims["sub"]).strip()
-        email = str(claims.get("email") or "").strip().lower()
-        firebase_claims = claims.get("firebase")
-        sign_in_provider = firebase_claims.get("sign_in_provider") if isinstance(firebase_claims, dict) else None
-        if not _is_admin_identity(uid, email, claims.get("email_verified") is True, sign_in_provider):
-            raise HTTPException(status_code=403, detail="Access denied.")
+        authorize(user, "admin:access", detail="Access denied.")
         return claims, user, raw_token
 
     def require_admin(request: Request) -> dict:
@@ -344,39 +354,6 @@ def create_app(
 
     app.state.require_admin = require_admin
     app.state.require_fresh_admin = require_fresh_admin
-
-    def _teacher_assignments(user: dict) -> list[dict]:
-        """Faculty-domain accounts can access every subject and section; no named roster is required."""
-        if user.get("role") != "teacher":
-            return []
-        return [{"subjectId": subject["id"], "section": ""} for subject in SUBJECTS]
-
-    def _teacher_can_access(user: dict, subject_id: str, section: str = "") -> bool:
-        assignments = _teacher_assignments(user)
-        return any(
-            item["subjectId"].lower() == subject_id.lower()
-            and (not item["section"] or item["section"].lower() == section.lower())
-            for item in assignments
-        )
-
-    def _teacher_can_access_subject(user: dict, subject_id: str) -> bool:
-        assignments = _teacher_assignments(user)
-        return any(item["subjectId"].lower() == subject_id.lower() for item in assignments)
-
-    def _apply_teacher_scope(user: dict, clauses: list[str], args: list[object]) -> None:
-        assignments = _teacher_assignments(user)
-        if not assignments:
-            clauses.append("1 = 0")
-            return
-        parts = []
-        for item in assignments:
-            if item["section"]:
-                parts.append("(LOWER(subject_id) = LOWER(?) AND LOWER(contributor_section) = LOWER(?))")
-                args.extend([item["subjectId"], item["section"]])
-            else:
-                parts.append("LOWER(subject_id) = LOWER(?)")
-                args.append(item["subjectId"])
-        clauses.append("(" + " OR ".join(parts) + ")")
 
     @app.get("/")
     async def root() -> dict:
@@ -415,6 +392,16 @@ def create_app(
     async def list_subjects() -> dict:
         return {"ok": True, "subjects": SUBJECTS}
 
+    @app.get("/api/v1/public-config")
+    async def get_public_config() -> dict:
+        """Public non-sensitive site config; never exposes admin UIDs or admin emails."""
+        return {
+            "ok": True,
+            "contactEmail": cfg.contact_email,
+            "minAge": cfg.min_age,
+            "policyVersion": cfg.policy_version,
+        }
+
     @app.get("/api/v1/ai/status")
     async def ai_status() -> dict:
         return {
@@ -437,22 +424,24 @@ def create_app(
 
     @app.get("/api/v1/admin/me")
     async def get_admin_me(request: Request) -> dict:
-        claims, _user, _raw_token = _authenticate_request(request, auto_provision_teacher=False)
-        uid = str(claims["sub"]).strip()
-        email = str(claims.get("email") or "").strip().lower()
-        firebase_claims = claims.get("firebase")
-        sign_in_provider = firebase_claims.get("sign_in_provider") if isinstance(firebase_claims, dict) else None
+        _claims, user, _raw_token = _authenticate_request(request, auto_provision_teacher=False)
         return {
             "ok": True,
-            "is_admin": _is_admin_identity(uid, email, claims.get("email_verified") is True, sign_in_provider),
+            "is_admin": can(user, "admin:access"),
+            "role": user["role"],
+            "roleScopeType": user.get("roleScopeType", "none"),
+            "roleScopeValue": user.get("roleScopeValue", ""),
+            "roleExpiresAt": user.get("roleExpiresAt", ""),
         }
 
     @app.get("/api/v1/admin/status")
     async def get_admin_status(admin_user: dict = Depends(require_admin)) -> dict:
-        return {"ok": True, "is_admin": True, "adminUid": admin_user["id"]}
+        authorize(admin_user, "admin:access")
+        return {"ok": True, "is_admin": True, "adminUid": admin_user["id"], "role": admin_user["role"]}
 
     @app.get("/api/v1/admin/stats")
     async def get_admin_stats(admin_user: dict = Depends(require_admin)) -> dict:
+        authorize(admin_user, "stats:view")
         now_mono = time.monotonic()
         with admin_stats_lock:
             cached_payload = admin_stats_cache.get("payload")
@@ -534,7 +523,7 @@ def create_app(
                         user["fullName"],
                         user["email"],
                         user["role"],
-                        user["role"] == "teacher",
+                        bool(user.get("skipProfileCompletion")),
                         cfg.min_age,
                         now,
                         cfg.policy_version,
@@ -544,6 +533,11 @@ def create_app(
                 )
             row = conn.execute("SELECT * FROM students WHERE id = ?", (uid,)).fetchone()
         updated = db.student_row_to_dict(row, min_age=cfg.min_age)
+        updated["role"] = user["role"]
+        updated["roleScopeType"] = user.get("roleScopeType", "none")
+        updated["roleScopeValue"] = user.get("roleScopeValue", "")
+        updated["roleExpiresAt"] = user.get("roleExpiresAt", "")
+        updated["skipProfileCompletion"] = bool(user.get("skipProfileCompletion"))
         return {
             "ok": True,
             "user": updated,
@@ -554,8 +548,8 @@ def create_app(
 
     @app.put("/api/v1/auth/me")
     async def put_me(body: ProfileUpdateBody, user: dict = Depends(require_user)) -> dict:
-        if user.get("role") != "student":
-            raise HTTPException(status_code=403, detail="Faculty accounts do not use student profile registration.")
+        if user.get("role") in ("faculty", "super_admin") or user.get("skipProfileCompletion"):
+            raise HTTPException(status_code=403, detail="Faculty and super admin accounts do not use student profile registration.")
         clean_name = user["fullName"].strip()
         submitted_name = body.fullName.strip()
         if submitted_name and submitted_name.casefold() != clean_name.casefold():
@@ -604,7 +598,7 @@ def create_app(
                         profile_completed, age_confirmed, age_confirmed_min, age_confirmed_at, policy_version_accepted,
                         created_at, updated_at
                     )
-                    VALUES (?, ?, ?, ?, 'student', ?, ?, TRUE, TRUE, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, TRUE, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         full_name = excluded.full_name,
                         email = CASE WHEN excluded.email != '' THEN excluded.email ELSE students.email END,
@@ -622,6 +616,7 @@ def create_app(
                         user["provider"],
                         clean_name,
                         user["email"],
+                        user.get("role", "student"),
                         clean_id,
                         clean_section,
                         confirmed_min,
@@ -636,6 +631,9 @@ def create_app(
             raise HTTPException(status_code=409, detail="This Student ID is already registered to another student.")
 
         updated = db.student_row_to_dict(row, min_age=cfg.min_age)
+        updated["roleScopeType"] = user.get("roleScopeType", "none")
+        updated["roleScopeValue"] = user.get("roleScopeValue", "")
+        updated["roleExpiresAt"] = user.get("roleExpiresAt", "")
         return {
             "ok": True,
             "user": updated,
@@ -680,6 +678,8 @@ def create_app(
             )
             conn.execute("DELETE FROM notes WHERE contributor_id = ?", (uid,))
             conn.execute("DELETE FROM faculty_assignments WHERE faculty_id = ?", (uid,))
+            conn.execute("DELETE FROM user_roles WHERE user_id = ?", (uid,))
+            conn.execute("UPDATE user_roles SET granted_by = ? WHERE granted_by = ?", (anon_ref, uid))
             conn.execute(
                 """
                 UPDATE module_documents
@@ -694,8 +694,8 @@ def create_app(
                 (anon_ref, uid),
             )
             conn.execute(
-                "UPDATE audit_log SET admin_uid = ? WHERE admin_uid = ?",
-                (anon_ref, uid),
+                "UPDATE audit_log SET actor_user_id = ?, admin_uid = ? WHERE actor_user_id = ? OR admin_uid = ?",
+                (anon_ref, anon_ref, uid, uid),
             )
 
         existing_jobs = {
@@ -767,9 +767,12 @@ def create_app(
                     "user_deleted_by_admin",
                     "user",
                     anon_ref,
+                    actor_role="super_admin",
+                    scope="global",
                     reason=f"Deleted user via account deletion pipeline (notes={len(note_rows)}, files={deleted_files_count})",
                     created_at=now,
                 )
+        role_cache.invalidate(uid)
 
         try:
             await deleter(cfg, uid, "" if admin_actor_uid else raw_token)
@@ -821,6 +824,7 @@ def create_app(
         limit: int = Query(default=20, ge=1, le=100),
         admin_user: dict = Depends(require_admin),
     ) -> dict:
+        authorize(admin_user, "user:list_full")
         status_filter = status.strip().lower() or "all"
         if status_filter not in ("all", "active", "suspended"):
             raise HTTPException(status_code=400, detail="status must be one of: all, active, suspended.")
@@ -888,6 +892,8 @@ def create_app(
         user_id: str,
         admin_user: dict = Depends(require_admin),
     ) -> dict:
+        authorize(admin_user, "user:view_detail")
+        authorize(admin_user, "user:view_emails")
         now = _now_iso()
         with db.connect() as conn:
             user_row = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
@@ -903,13 +909,20 @@ def create_app(
                 "user_detail_view",
                 "user",
                 user_id,
+                actor_role=admin_user["role"],
+                scope="global",
                 reason="Viewed user account detail",
                 created_at=now,
             )
 
+        target_role = resolve_effective_role(
+            db, cfg, role_cache, user_row["id"], user_row["email"], True, "google.com", now_iso=now
+        )
+        detail = db.student_row_to_dict(user_row, min_age=cfg.min_age)
+        detail.update(target_role)
         return {
             "ok": True,
-            "user": db.student_row_to_dict(user_row, min_age=cfg.min_age),
+            "user": detail,
             "notes": [db.note_row_to_dict(r, include_extracted_text=False) for r in note_rows],
         }
 
@@ -924,17 +937,23 @@ def create_app(
             raise HTTPException(status_code=400, detail="action must be one of: suspend, unsuspend.")
 
         admin_user = require_fresh_admin(request) if action == "suspend" else require_admin(request)
-        if user_id == admin_user["id"]:
-            raise HTTPException(status_code=400, detail="You cannot suspend or unsuspend your own active admin account.")
-
-        reason = body.reason.strip()[:300]
-        if action == "suspend" and len(reason) < 3:
-            raise HTTPException(status_code=400, detail="Enter a suspension reason (at least 3 characters).")
 
         with db.connect() as conn:
             target_row = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
         if not target_row:
             raise HTTPException(status_code=404, detail="User account not found.")
+
+        target_is_env_super = is_env_super_admin(cfg, user_id, target_row["email"], True, "google.com")
+        authorize(
+            admin_user,
+            f"user:{action}",
+            {"id": user_id, "isEnvSuperAdmin": target_is_env_super},
+            detail="You cannot suspend or unsuspend your own account or an environment super admin.",
+        )
+
+        reason = body.reason.strip()[:300]
+        if action == "suspend" and len(reason) < 3:
+            raise HTTPException(status_code=400, detail="Enter a suspension reason (at least 3 characters).")
 
         should_disable = action == "suspend"
         disabler = firebase_disabler or set_firebase_user_disabled
@@ -970,10 +989,13 @@ def create_app(
                 f"user_{action}",
                 "user",
                 user_id,
+                actor_role=admin_user["role"],
+                scope="global",
                 reason=audit_reason[:200],
                 created_at=now,
             )
             updated = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
+        role_cache.invalidate(user_id)
 
         return {"ok": True, "user": db.student_row_to_dict(updated, min_age=cfg.min_age)}
 
@@ -988,18 +1010,169 @@ def create_app(
                 status_code=400,
                 detail="Explicit confirmation (?confirm=PERMANENT_DELETE) is required to delete a user account.",
             )
-        if user_id == admin_user["id"]:
-            raise HTTPException(
-                status_code=400,
-                detail="Cannot delete your own active admin account from user management; use My Profile if intended.",
-            )
 
         with db.connect() as conn:
-            existing = conn.execute("SELECT id FROM students WHERE id = ?", (user_id,)).fetchone()
+            existing = conn.execute("SELECT id, email FROM students WHERE id = ?", (user_id,)).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="User account not found.")
 
+        target_is_env_super = is_env_super_admin(cfg, user_id, existing["email"], True, "google.com")
+        authorize(
+            admin_user,
+            "user:delete",
+            {"id": user_id, "isEnvSuperAdmin": target_is_env_super},
+            detail="Cannot delete your own account from user management or an environment super admin.",
+        )
+
         return await _execute_account_deletion(user_id, admin_actor_uid=admin_user["id"])
+
+    @app.get("/api/v1/admin/roles")
+    async def admin_list_roles(
+        includeInactive: bool = Query(default=False),
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        authorize(admin_user, "role:list")
+        now = _now_iso()
+        with db.connect() as conn:
+            if includeInactive:
+                rows = conn.execute(
+                    """
+                    SELECT r.*, s.full_name, s.student_id, s.section
+                    FROM user_roles r
+                    LEFT JOIN students s ON s.id = r.user_id
+                    ORDER BY r.granted_at DESC
+                    """
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT r.*, s.full_name, s.student_id, s.section
+                    FROM user_roles r
+                    LEFT JOIN students s ON s.id = r.user_id
+                    WHERE r.revoked_at = '' AND (r.expires_at = '' OR r.expires_at > ?)
+                    ORDER BY r.granted_at DESC
+                    """,
+                    (now,),
+                ).fetchall()
+
+        items = []
+        for row in rows:
+            entry = db.user_role_row_to_dict(row)
+            entry["fullName"] = row["full_name"] or ""
+            entry["studentId"] = row["student_id"] or ""
+            entry["userSection"] = row["section"] or ""
+            items.append(entry)
+        return {"ok": True, "items": items}
+
+    @app.post("/api/v1/admin/roles/grant")
+    async def admin_grant_role(
+        body: RoleGrantBody,
+        admin_user: dict = Depends(require_fresh_admin),
+    ) -> dict:
+        target_uid = body.userId.strip()
+        if not target_uid:
+            raise HTTPException(status_code=400, detail="userId is required.")
+
+        with db.connect() as conn:
+            target_row = conn.execute("SELECT * FROM students WHERE id = ?", (target_uid,)).fetchone()
+        if not target_row:
+            raise HTTPException(status_code=404, detail="Target user account not found.")
+
+        target_is_env_super = is_env_super_admin(cfg, target_uid, target_row["email"], True, "google.com")
+        authorize(
+            admin_user,
+            "role:grant",
+            {"id": target_uid, "isEnvSuperAdmin": target_is_env_super},
+            detail="Cannot grant roles to yourself or an environment super admin.",
+        )
+        if bool(target_row["suspended"]):
+            raise HTTPException(status_code=400, detail="Cannot grant an elevated role to a suspended user.")
+
+        clean_role, clean_scope_type, clean_scope_value, clean_expires = validate_role_assignment(
+            body.role, body.scopeType, body.scopeValue, body.expiresAt
+        )
+        now = _now_iso()
+        role_id = f"role_{secrets.token_hex(8)}"
+        reason = body.reason.strip()[:300] or f"Granted {clean_role} ({clean_scope_type}:{clean_scope_value})"
+
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE user_roles SET revoked_at = ? WHERE user_id = ? AND revoked_at = ''",
+                (now, target_uid),
+            )
+            conn.execute(
+                """
+                INSERT INTO user_roles (id, user_id, role, scope_type, scope_value, granted_by, granted_at, expires_at, revoked_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')
+                """,
+                (role_id, target_uid, clean_role, clean_scope_type, clean_scope_value, admin_user["id"], now, clean_expires),
+            )
+            conn.execute("UPDATE students SET role = ?, updated_at = ? WHERE id = ?", (clean_role, now, target_uid))
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                "role_grant",
+                "user",
+                target_uid,
+                actor_role=admin_user["role"],
+                scope=f"{clean_scope_type}:{clean_scope_value}",
+                reason=f"{clean_role} — {reason}"[:200],
+                created_at=now,
+            )
+            created = conn.execute("SELECT * FROM user_roles WHERE id = ?", (role_id,)).fetchone()
+
+        role_cache.invalidate(target_uid)
+        return {"ok": True, "role": db.user_role_row_to_dict(created)}
+
+    @app.post("/api/v1/admin/roles/revoke")
+    async def admin_revoke_role(
+        body: RoleRevokeBody,
+        admin_user: dict = Depends(require_fresh_admin),
+    ) -> dict:
+        target_uid = body.userId.strip()
+        if not target_uid:
+            raise HTTPException(status_code=400, detail="userId is required.")
+
+        with db.connect() as conn:
+            target_row = conn.execute("SELECT * FROM students WHERE id = ?", (target_uid,)).fetchone()
+        if not target_row:
+            raise HTTPException(status_code=404, detail="Target user account not found.")
+
+        target_is_env_super = is_env_super_admin(cfg, target_uid, target_row["email"], True, "google.com")
+        authorize(
+            admin_user,
+            "role:revoke",
+            {"id": target_uid, "isEnvSuperAdmin": target_is_env_super},
+            detail="Environment super admin roles cannot be revoked.",
+        )
+
+        now = _now_iso()
+        reason = body.reason.strip()[:300] or "Revoked elevated role"
+        with db.connect() as conn:
+            active_row = conn.execute(
+                "SELECT * FROM user_roles WHERE user_id = ? AND revoked_at = ''",
+                (target_uid,),
+            ).fetchone()
+            conn.execute(
+                "UPDATE user_roles SET revoked_at = ? WHERE user_id = ? AND revoked_at = ''",
+                (now, target_uid),
+            )
+            conn.execute("UPDATE students SET role = 'student', updated_at = ? WHERE id = ?", (now, target_uid))
+            prev_scope = f"{active_row['scope_type']}:{active_row['scope_value']}" if active_row else ""
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                "role_revoke",
+                "user",
+                target_uid,
+                actor_role=admin_user["role"],
+                scope=prev_scope or "global",
+                reason=reason[:200],
+                created_at=now,
+            )
+
+        role_cache.invalidate(target_uid)
+        return {"ok": True, "revoked": True, "userId": target_uid}
 
     @app.get("/api/v1/admin/audit")
     async def admin_list_audit_log(
@@ -1009,6 +1182,7 @@ def create_app(
         targetType: str = Query(default=""),
         admin_user: dict = Depends(require_admin),
     ) -> dict:
+        authorize(admin_user, "audit:view")
         clauses: list[str] = []
         args: list[object] = []
         action_filter = action.strip()
@@ -1064,8 +1238,10 @@ def create_app(
     ) -> dict:
         clauses: list[str] = ["visibility = 'visible'"]
         args: list[object] = []
-        if user.get("role") == "teacher":
-            _apply_teacher_scope(user, clauses, args)
+        if user.get("role") == "faculty":
+            scope_clause, scope_args = build_faculty_note_scope_sql(user)
+            clauses.append(scope_clause)
+            args.extend(scope_args)
 
         if subjectId and subjectId.strip():
             clauses.append("LOWER(subject_id) = LOWER(?)")
@@ -1124,9 +1300,8 @@ def create_app(
         file: UploadFile = File(...),
         user: dict = Depends(require_confirmed_user),
     ) -> dict:
-        if user.get("role") != "student":
-            raise HTTPException(status_code=403, detail="Only student accounts can upload contributions.")
-        if needs_profile_completion(user):
+        authorize(user, "note:upload", detail="You do not have permission to upload contributions.")
+        if user.get("role") in ("student", "cr") and needs_profile_completion(user):
             raise HTTPException(status_code=400, detail="Complete your student profile before uploading notes.")
 
         subject = SUBJECT_BY_ID.get(subjectId.strip().lower())
@@ -1144,11 +1319,14 @@ def create_app(
         if len(clean_topic) < 3:
             raise HTTPException(status_code=400, detail="Please enter a topic title (at least 3 characters).")
         requested_section = section.strip()
-        if requested_section and requested_section != user["section"]:
-            raise HTTPException(status_code=403, detail="You can upload contributions only under your registered section.")
-        clean_section = user["section"]
+        if user.get("role") in ("student", "cr"):
+            if requested_section and requested_section != user["section"]:
+                raise HTTPException(status_code=403, detail="You can upload contributions only under your registered section.")
+            clean_section = user["section"]
+        else:
+            clean_section = requested_section or user.get("section") or SECTIONS[0]
         if clean_section not in SECTIONS:
-            raise HTTPException(status_code=400, detail="Your registered section is not valid. Contact the college support team.")
+            raise HTTPException(status_code=400, detail="Please select a valid section (CSE 1 to CSE 5).")
 
         raw_bytes = await read_upload_limited(file, cfg.max_upload_bytes)
         if raw_bytes is None:
@@ -1227,9 +1405,12 @@ def create_app(
             row = conn.execute(
                 "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'", (note_id,)
             ).fetchone()
-        if not row or (user.get("role") == "teacher" and not _teacher_can_access(user, row["subject_id"], row["contributor_section"])):
+        if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
-        return {"ok": True, "note": db.note_row_to_dict(row, include_extracted_text=True)}
+        note_dict = db.note_row_to_dict(row, include_extracted_text=True)
+        if not can(user, "note:view", note_dict):
+            raise HTTPException(status_code=404, detail="Contribution not found.")
+        return {"ok": True, "note": note_dict}
 
     @app.patch("/api/v1/notes/{note_id}")
     async def update_note(note_id: str, body: NoteUpdateBody, user: dict = Depends(require_confirmed_user)) -> dict:
@@ -1239,8 +1420,8 @@ def create_app(
             ).fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail="Contribution not found.")
-            if row["contributor_id"] != user["id"]:
-                raise HTTPException(status_code=403, detail="Only the original contributor can edit this note.")
+            note_dict = db.note_row_to_dict(row, include_extracted_text=False)
+            authorize(user, "note:owner_edit", note_dict, detail="Only the original contributor can edit this note.")
 
             next_subject_id = (body.subjectId if body.subjectId is not None else row["subject_id"]).strip().lower()
             subject = SUBJECT_BY_ID.get(next_subject_id)
@@ -1257,7 +1438,7 @@ def create_app(
                 raise HTTPException(status_code=400, detail="Please enter a topic title (at least 3 characters).")
 
             next_section = (body.section if body.section is not None else row["contributor_section"]).strip()
-            if next_section != user["section"]:
+            if user.get("role") in ("student", "cr") and next_section != user["section"]:
                 raise HTTPException(status_code=403, detail="A contribution must remain associated with your registered section.")
             if next_section not in SECTIONS:
                 raise HTTPException(status_code=400, detail="Your registered section is not valid. Contact the college support team.")
@@ -1299,10 +1480,10 @@ def create_app(
     ) -> Response:
         with db.connect() as conn:
             row = conn.execute(
-                "SELECT file_name, storage_rel_path, subject_id, contributor_section FROM notes WHERE id = ? AND visibility = 'visible'",
+                "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'",
                 (note_id,),
             ).fetchone()
-        if not row or (user.get("role") == "teacher" and not _teacher_can_access(user, row["subject_id"], row["contributor_section"])):
+        if not row or not can(user, "note:download", db.note_row_to_dict(row, include_extracted_text=False)):
             raise HTTPException(status_code=404, detail="PDF file not found on server.")
         try:
             pdf_bytes = read_note_pdf(cfg, row["storage_rel_path"])
@@ -1326,13 +1507,17 @@ def create_app(
     async def delete_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
             row = conn.execute(
-                "SELECT contributor_id, storage_rel_path FROM notes WHERE id = ? AND visibility = 'visible'",
+                "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'",
                 (note_id,),
             ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
-        if row["contributor_id"] != user["id"]:
-            raise HTTPException(status_code=403, detail="Only the original contributor can delete this note.")
+        authorize(
+            user,
+            "note:owner_delete",
+            db.note_row_to_dict(row, include_extracted_text=False),
+            detail="Only the original contributor can delete this note.",
+        )
 
         # Delete the object first. If cloud storage fails, preserve the database row.
         try:
@@ -1369,14 +1554,15 @@ def create_app(
 
         with db.connect() as conn:
             note_row = conn.execute(
-                "SELECT id, subject_id, contributor_section FROM notes WHERE id = ? AND visibility = 'visible'",
+                "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'",
                 (note_id,),
             ).fetchone()
-            if not note_row or (
-                user.get("role") == "teacher"
-                and not _teacher_can_access(user, note_row["subject_id"], note_row["contributor_section"])
-            ):
+            if not note_row:
                 raise HTTPException(status_code=404, detail="Contribution not found.")
+            note_dict = db.note_row_to_dict(note_row, include_extracted_text=False)
+            if not can(user, "note:view", note_dict):
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+            authorize(user, "report:submit", note_dict, detail="You cannot report your own contribution.")
 
             existing_open = conn.execute(
                 "SELECT id FROM reports WHERE note_id = ? AND reporter_user_id = ? AND status = 'open'",
@@ -1415,6 +1601,7 @@ def create_app(
         view: str = Query(default="open"),
         admin_user: dict = Depends(require_admin),
     ) -> dict:
+        authorize(admin_user, "moderation:view_queue")
         view_mode = view.strip().lower() or "open"
         if view_mode not in ("open", "hidden", "all"):
             raise HTTPException(status_code=400, detail="view must be one of: open, hidden, all.")
@@ -1522,11 +1709,12 @@ def create_app(
     ) -> Response:
         with db.connect() as conn:
             row = conn.execute(
-                "SELECT id, file_name, storage_rel_path FROM notes WHERE id = ?",
+                "SELECT * FROM notes WHERE id = ?",
                 (note_id,),
             ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
+        authorize(admin_user, "note:view_hidden", db.note_row_to_dict(row, include_extracted_text=False))
         if not row["storage_rel_path"]:
             raise HTTPException(status_code=404, detail="No PDF file stored for this contribution.")
         try:
@@ -1565,9 +1753,16 @@ def create_app(
         now = _now_iso()
 
         with db.connect() as conn:
-            existing = conn.execute("SELECT id FROM notes WHERE id = ?", (note_id,)).fetchone()
+            existing = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
             if not existing:
                 raise HTTPException(status_code=404, detail="Contribution not found.")
+            perm_action = "note:restore" if action == "restore" else "note:soft_delete"
+            authorize(
+                admin_user,
+                perm_action,
+                db.note_row_to_dict(existing, include_extracted_text=False),
+                detail="You cannot moderate your own contribution or notes outside your scope.",
+            )
             conn.execute(
                 "UPDATE notes SET visibility = ?, hidden_reason = ?, updated_at = ? WHERE id = ?",
                 (visibility, stored_reason, now, note_id),
@@ -1578,6 +1773,8 @@ def create_app(
                 f"note_{action}",
                 "note",
                 note_id,
+                actor_role=admin_user["role"],
+                scope="global",
                 reason=audit_reason[:200],
                 created_at=now,
             )
@@ -1598,9 +1795,30 @@ def create_app(
         now = _now_iso()
 
         with db.connect() as conn:
-            existing = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+            existing = conn.execute(
+                """
+                SELECT r.*, n.subject_id, n.contributor_section, n.contributor_id
+                FROM reports r
+                JOIN notes n ON n.id = r.note_id
+                WHERE r.id = ?
+                """,
+                (report_id,),
+            ).fetchone()
             if not existing:
                 raise HTTPException(status_code=404, detail="Report not found.")
+            authorize(
+                admin_user,
+                f"report:{action}",
+                {
+                    "id": existing["id"],
+                    "noteId": existing["note_id"],
+                    "subjectId": existing["subject_id"],
+                    "contributorSection": existing["contributor_section"],
+                    "contributorId": existing["contributor_id"],
+                    "reporterUserId": existing["reporter_user_id"],
+                },
+                detail="You cannot resolve or dismiss your own report or notes outside your scope.",
+            )
             conn.execute(
                 """
                 UPDATE reports
@@ -1618,6 +1836,8 @@ def create_app(
                 f"report_{action}",
                 "report",
                 report_id,
+                actor_role=admin_user["role"],
+                scope="global",
                 reason=audit_reason[:200],
                 created_at=now,
             )
@@ -1646,9 +1866,15 @@ def create_app(
         )
 
         with db.connect() as conn:
-            existing = conn.execute("SELECT id FROM notes WHERE id = ?", (note_id,)).fetchone()
+            existing = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
             if not existing:
                 raise HTTPException(status_code=404, detail="Contribution not found.")
+            authorize(
+                admin_user,
+                "note:takedown",
+                db.note_row_to_dict(existing, include_extracted_text=False),
+                detail="You cannot take down your own note.",
+            )
             conn.execute(
                 "UPDATE notes SET visibility = 'hidden', hidden_reason = ?, updated_at = ? WHERE id = ?",
                 (stored_hidden_reason, now, note_id),
@@ -1667,6 +1893,8 @@ def create_app(
                 "note_copyright_takedown",
                 "note",
                 note_id,
+                actor_role=admin_user["role"],
+                scope="global",
                 reason=f"Copyright takedown: {reason[:160]}",
                 created_at=now,
             )
@@ -1687,11 +1915,17 @@ def create_app(
 
         with db.connect() as conn:
             row = conn.execute(
-                "SELECT id, storage_rel_path FROM notes WHERE id = ?",
+                "SELECT * FROM notes WHERE id = ?",
                 (note_id,),
             ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
+        authorize(
+            admin_user,
+            "note:permanent_delete",
+            db.note_row_to_dict(row, include_extracted_text=False),
+            detail="You cannot permanently delete your own note.",
+        )
 
         rel_path = row["storage_rel_path"] or ""
         if rel_path:
@@ -1705,6 +1939,8 @@ def create_app(
                         "note_permanent_delete_failed",
                         "note",
                         note_id,
+                        actor_role=admin_user["role"],
+                        scope="global",
                         reason="Storage deletion failed; note record preserved",
                     )
                 raise HTTPException(
@@ -1722,6 +1958,8 @@ def create_app(
                 "note_permanent_delete",
                 "note",
                 note_id,
+                actor_role=admin_user["role"],
+                scope="global",
                 reason="Permanent deletion confirmed",
                 created_at=now,
             )
@@ -1740,12 +1978,9 @@ def create_app(
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
 
-        if user.get("role") == "teacher" and not _teacher_can_access(
-            user, row["subject_id"], row["contributor_section"]
-        ):
-            raise HTTPException(status_code=404, detail="Contribution not found.")
-
         note = db.note_row_to_dict(row, include_extracted_text=True)
+        if not can(user, "ai:analyze", note):
+            raise HTTPException(status_code=404, detail="Contribution not found.")
         warnings: list[str] = []
 
         # Use Gemini OCR for scanned/image-only PDFs when native extraction found no text.
@@ -1800,8 +2035,6 @@ def create_app(
 
     @app.post("/api/v1/ai/synthesize")
     async def synthesize(body: SynthesizeBody, user: dict = Depends(require_confirmed_user)) -> dict:
-        if user.get("role") != "teacher":
-            raise HTTPException(status_code=403, detail="Only faculty accounts can start module-level synthesis.")
         subject = SUBJECT_BY_ID.get(body.subjectId.strip().lower())
         if not subject:
             raise HTTPException(status_code=400, detail="Valid subjectId is required.")
@@ -1809,17 +2042,19 @@ def create_app(
         if not module:
             raise HTTPException(status_code=400, detail=f"Valid moduleNumber is required for {subject['name']}.")
 
-        assignments = _teacher_assignments(user)
-        subject_assignments = [item for item in assignments if item["subjectId"].lower() == subject["id"].lower()]
-        if not subject_assignments:
-            raise HTTPException(status_code=403, detail="Faculty accounts can access all subjects.")
+        authorize(
+            user,
+            "ai:synthesize",
+            {"subjectId": subject["id"]},
+            detail="Only scoped faculty or super admin accounts can start module-level synthesis.",
+        )
 
+        allowed_sections = faculty_allowed_sections_for_subject(user, subject["id"])
         query = "SELECT * FROM notes WHERE subject_id = ? AND module_number = ? AND visibility = 'visible'"
         query_args: list[object] = [subject["id"], module["number"]]
-        if not any(not item["section"] for item in subject_assignments):
-            allowed_sections = list(dict.fromkeys(item["section"] for item in subject_assignments if item["section"]))
+        if allowed_sections is not None:
             if not allowed_sections:
-                raise HTTPException(status_code=403, detail="Faculty accounts can access all sections.")
+                raise HTTPException(status_code=403, detail="You are not assigned sections for this subject.")
             query += " AND contributor_section IN (" + ", ".join("?" for _ in allowed_sections) + ")"
             query_args.extend(allowed_sections)
         query += " ORDER BY created_at DESC"
@@ -1902,16 +2137,16 @@ def create_app(
     ) -> dict:
         clauses = []
         args: list[object] = []
-        if user.get("role") != "teacher":
+        if not can(user, "module_document:manage"):
             clauses.append("status = 'published'")
         else:
-            assignments = _teacher_assignments(user)
-            assigned_subjects = list(dict.fromkeys(item["subjectId"] for item in assignments))
-            if not assigned_subjects:
-                clauses.append("1 = 0")
-            else:
-                clauses.append("subject_id IN (" + ", ".join("?" for _ in assigned_subjects) + ")")
-                args.extend(assigned_subjects)
+            assigned_subjects = faculty_assigned_subject_ids(user)
+            if assigned_subjects is not None:
+                if not assigned_subjects:
+                    clauses.append("1 = 0")
+                else:
+                    clauses.append("subject_id IN (" + ", ".join("?" for _ in assigned_subjects) + ")")
+                    args.extend(assigned_subjects)
         if subjectId:
             clauses.append("subject_id = ?")
             args.append(subjectId.strip().lower())
@@ -1932,15 +2167,18 @@ def create_app(
         body: ModuleDocumentReviewBody,
         user: dict = Depends(require_confirmed_user),
     ) -> dict:
-        if user.get("role") != "teacher":
-            raise HTTPException(status_code=403, detail="Only faculty accounts can publish or discard generated module notes.")
+        authorize(
+            user,
+            "module_document:manage",
+            detail="Only faculty or super admin accounts can publish or discard generated module notes.",
+        )
         status = body.status.strip().lower()
         if status not in {"published", "discarded"}:
             raise HTTPException(status_code=400, detail="Status must be either 'published' or 'discarded'.")
         now = _now_iso()
         with db.connect() as conn:
             row = conn.execute("SELECT * FROM module_documents WHERE id = ?", (document_id,)).fetchone()
-            if not row or not _teacher_can_access_subject(user, row["subject_id"]):
+            if not row or not can(user, "module_document:manage", {"subjectId": row["subject_id"]}):
                 raise HTTPException(status_code=404, detail="Generated module document not found.")
             conn.execute(
                 "UPDATE module_documents SET status = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?",

@@ -123,14 +123,36 @@ class Database:
                     ON reports(note_id, reporter_user_id) WHERE status = 'open'""",
                 """CREATE TABLE IF NOT EXISTS audit_log (
                     id TEXT PRIMARY KEY,
-                    admin_uid TEXT NOT NULL,
+                    admin_uid TEXT NOT NULL DEFAULT '',
+                    actor_user_id TEXT NOT NULL DEFAULT '',
+                    actor_role TEXT NOT NULL DEFAULT 'super_admin',
                     action TEXT NOT NULL,
                     target_type TEXT NOT NULL,
                     target_id TEXT NOT NULL,
+                    scope TEXT NOT NULL DEFAULT '',
                     reason TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 )""",
+                "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS actor_user_id TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS actor_role TEXT NOT NULL DEFAULT 'super_admin'",
+                "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT ''",
+                "UPDATE audit_log SET actor_user_id = admin_uid WHERE actor_user_id = '' AND admin_uid != ''",
                 "CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at)",
+                """CREATE TABLE IF NOT EXISTS user_roles (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    scope_type TEXT NOT NULL,
+                    scope_value TEXT NOT NULL DEFAULT '',
+                    granted_by TEXT NOT NULL,
+                    granted_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL DEFAULT '',
+                    revoked_at TEXT NOT NULL DEFAULT ''
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id, revoked_at)",
+                "CREATE INDEX IF NOT EXISTS idx_user_roles_expires ON user_roles(expires_at)",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_user_roles_one_active
+                    ON user_roles(user_id) WHERE revoked_at = ''""",
                 """CREATE TABLE IF NOT EXISTS module_documents (
                     id TEXT PRIMARY KEY,
                     subject_id TEXT NOT NULL,
@@ -248,14 +270,33 @@ class Database:
 
                     CREATE TABLE IF NOT EXISTS audit_log (
                         id TEXT PRIMARY KEY,
-                        admin_uid TEXT NOT NULL,
+                        admin_uid TEXT NOT NULL DEFAULT '',
+                        actor_user_id TEXT NOT NULL DEFAULT '',
+                        actor_role TEXT NOT NULL DEFAULT 'super_admin',
                         action TEXT NOT NULL,
                         target_type TEXT NOT NULL,
                         target_id TEXT NOT NULL,
+                        scope TEXT NOT NULL DEFAULT '',
                         reason TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL
                     );
                     CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at);
+
+                    CREATE TABLE IF NOT EXISTS user_roles (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        scope_type TEXT NOT NULL,
+                        scope_value TEXT NOT NULL DEFAULT '',
+                        granted_by TEXT NOT NULL,
+                        granted_at TEXT NOT NULL,
+                        expires_at TEXT NOT NULL DEFAULT '',
+                        revoked_at TEXT NOT NULL DEFAULT ''
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id, revoked_at);
+                    CREATE INDEX IF NOT EXISTS idx_user_roles_expires ON user_roles(expires_at);
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_user_roles_one_active
+                        ON user_roles(user_id) WHERE revoked_at = '';
 
                     CREATE TABLE IF NOT EXISTS module_documents (
                         id TEXT PRIMARY KEY,
@@ -325,6 +366,16 @@ class Database:
                 if "hidden_reason" not in note_columns:
                     conn.execute("ALTER TABLE notes ADD COLUMN hidden_reason TEXT NOT NULL DEFAULT ''")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)")
+                audit_columns = {row["name"] for row in conn.execute("PRAGMA table_info(audit_log)").fetchall()}
+                if "actor_user_id" not in audit_columns:
+                    conn.execute("ALTER TABLE audit_log ADD COLUMN actor_user_id TEXT NOT NULL DEFAULT ''")
+                if "actor_role" not in audit_columns:
+                    conn.execute("ALTER TABLE audit_log ADD COLUMN actor_role TEXT NOT NULL DEFAULT 'super_admin'")
+                if "scope" not in audit_columns:
+                    conn.execute("ALTER TABLE audit_log ADD COLUMN scope TEXT NOT NULL DEFAULT ''")
+                conn.execute(
+                    "UPDATE audit_log SET actor_user_id = admin_uid WHERE actor_user_id = '' AND admin_uid != ''"
+                )
 
     @contextmanager
     def connect(self) -> Iterator:
@@ -450,33 +501,67 @@ class Database:
         }
 
     @staticmethod
+    def user_role_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "userId": row["user_id"],
+            "role": row["role"],
+            "scopeType": row["scope_type"],
+            "scopeValue": row["scope_value"],
+            "grantedBy": row["granted_by"],
+            "grantedAt": row["granted_at"],
+            "expiresAt": row["expires_at"],
+            "revokedAt": row["revoked_at"],
+        }
+
+    @staticmethod
     def write_audit_log(
         conn,
-        admin_uid: str,
+        actor_user_id: str,
         action: str,
         target_type: str,
         target_id: str,
+        *,
+        actor_role: str = "super_admin",
+        scope: str = "",
         reason: str = "",
         created_at: str = "",
     ) -> str:
         entry_id = f"audit_{secrets.token_hex(8)}"
+        ts = created_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         conn.execute(
             """
-            INSERT INTO audit_log (id, admin_uid, action, target_type, target_id, reason, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO audit_log (
+                id, admin_uid, actor_user_id, actor_role, action, target_type, target_id, scope, reason, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (entry_id, admin_uid, action, target_type, target_id, reason.strip()[:500], created_at),
+            (
+                entry_id,
+                actor_user_id,
+                actor_user_id,
+                actor_role,
+                action,
+                target_type,
+                target_id,
+                scope.strip()[:120],
+                reason.strip()[:500],
+                ts,
+            ),
         )
         return entry_id
 
     @staticmethod
     def audit_row_to_dict(row) -> dict:
+        actor_id = row["actor_user_id"] or row["admin_uid"]
         return {
             "id": row["id"],
-            "adminUid": row["admin_uid"],
+            "actorUserId": actor_id,
+            "actorRole": row["actor_role"] or "super_admin",
+            "adminUid": actor_id,
             "action": row["action"],
             "targetType": row["target_type"],
             "targetId": row["target_id"],
+            "scope": row["scope"] or "",
             "reason": row["reason"],
             "createdAt": row["created_at"],
         }
@@ -535,7 +620,7 @@ class Database:
                 """
                 SELECT
                     COUNT(*) AS total_users,
-                    COALESCE(SUM(CASE WHEN role = 'teacher' THEN 1 ELSE 0 END), 0) AS teachers_count
+                    COALESCE(SUM(CASE WHEN role IN ('faculty', 'teacher') THEN 1 ELSE 0 END), 0) AS teachers_count
                 FROM students
                 """
             ).fetchone()

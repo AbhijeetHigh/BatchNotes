@@ -54,7 +54,7 @@ def _make_settings(tmp_path: Path, **overrides) -> Settings:
         cors_origins=("http://localhost:3000",),
         firebase_web_api_key="test-web-api-key",
         policy_version="2026-12-15",
-        admin_uids=("uid_admin_1",),
+        super_admin_uids=("uid_admin_1",),
         admin_stats_cache_ttl_seconds=60,
     )
     if not overrides:

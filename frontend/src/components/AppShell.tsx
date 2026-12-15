@@ -49,6 +49,7 @@ const TEACHER_NAV_GROUPS = [
     items: [
       { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
       { label: "Notes Library", href: "/library", icon: Library },
+      { label: "Contribute Notes", href: "/contribute", icon: Upload },
       { label: "Module Synthesis", href: "/ai-desk", icon: Sparkles },
       { label: "Subjects & Modules", href: "/subjects", icon: BookOpen },
     ],
@@ -80,7 +81,8 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dark, setDark] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const baseNavGroups = user?.role === "teacher" ? TEACHER_NAV_GROUPS : STUDENT_NAV_GROUPS;
+  const isFacultyLike = user?.role === "faculty" || user?.role === "super_admin" || user?.role === "teacher";
+  const baseNavGroups = isFacultyLike ? TEACHER_NAV_GROUPS : STUDENT_NAV_GROUPS;
   const navGroups = isAdmin
     ? [
         ...baseNavGroups,
@@ -120,9 +122,12 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
 
   useEffect(() => {
     if (!user) return;
-    if (pathname.startsWith("/ai-desk") && user.role !== "teacher") {
-      router.replace("/dashboard");
-    } else if (pathname.startsWith("/contribute") && user.role !== "student") {
+    if (
+      pathname.startsWith("/ai-desk") &&
+      user.role !== "faculty" &&
+      user.role !== "super_admin" &&
+      user.role !== "teacher"
+    ) {
       router.replace("/dashboard");
     }
   }, [pathname, user, router]);
@@ -249,7 +254,13 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-bold text-fg">{user.fullName}</p>
             <p className="truncate font-mono text-xs text-fg-subtle">
-              {user.role === "teacher" ? "Faculty" : `${user.section}, ${user.studentId}`}
+              {user.role === "super_admin"
+                ? "Super Admin"
+                : user.role === "faculty" || user.role === "teacher"
+                  ? "Faculty"
+                  : user.role === "cr"
+                    ? `CR · ${user.roleScopeValue || user.section}, ${user.studentId}`
+                    : `${user.section}, ${user.studentId}`}
             </p>
           </div>
         </div>

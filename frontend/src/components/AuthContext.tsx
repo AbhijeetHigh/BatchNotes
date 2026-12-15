@@ -30,7 +30,14 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function isProfileIncomplete(profile: StudentProfile | null): boolean {
   if (!profile) return true;
-  if (profile.role === "teacher") return false;
+  if (
+    profile.role === "faculty" ||
+    profile.role === "super_admin" ||
+    profile.role === "teacher" ||
+    profile.skipProfileCompletion
+  ) {
+    return false;
+  }
   return (
     !profile.profileCompleted ||
     !profile.studentId?.trim() ||

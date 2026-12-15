@@ -96,7 +96,7 @@ class FirebaseVerifier:
 def needs_profile_completion(student: dict | None) -> bool:
     if not student:
         return True
-    if student.get("role") == "teacher":
+    if student.get("role") in ("faculty", "super_admin", "teacher") or student.get("skipProfileCompletion"):
         return False
     return (
         not student.get("profileCompleted")

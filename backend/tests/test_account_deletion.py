@@ -74,6 +74,8 @@ def _make_settings(tmp_path: Path, **overrides) -> Settings:
         open_ai_api_key="",
         cors_origins=("http://localhost:3000",),
         firebase_web_api_key="test-web-api-key",
+        super_admin_uids=("uid_admin_1",),
+        admin_reauth_max_age_seconds=1800,
     )
     if not overrides:
         return base
@@ -509,6 +511,14 @@ def test_delete_account_faculty_anonymizes_module_documents_and_stays_gone(tmp_p
         client, student_tok, full_name="Student One", student_id="24CSE505", section="CSE 5", topic="Fourier Series"
     )
 
+    admin_tok = _mint_id_token(
+        priv,
+        project_id=cfg.firebase_project_id,
+        uid="uid_admin_1",
+        email="admin@tint.edu.in",
+        name="Super Admin",
+        auth_time=now,
+    )
     faculty_tok = _mint_id_token(
         priv,
         project_id=cfg.firebase_project_id,
@@ -523,6 +533,20 @@ def test_delete_account_faculty_anonymizes_module_documents_and_stays_gone(tmp_p
         json={"ageConfirmed": True},
     )
     assert consent.status_code == 200, consent.text
+
+    # Grant faculty role to Prof Das cleanly via super_admin role API.
+    grant = client.post(
+        "/api/v1/admin/roles/grant",
+        headers={"Authorization": f"Bearer {admin_tok}"},
+        json={
+            "userId": "uid_faculty_1",
+            "role": "faculty",
+            "scopeType": "subject",
+            "scopeValue": "maths",
+            "reason": "Assign Maths I faculty",
+        },
+    )
+    assert grant.status_code == 200, grant.text
 
     synth = client.post(
         "/api/v1/ai/synthesize",
@@ -550,6 +574,7 @@ def test_delete_account_faculty_anonymizes_module_documents_and_stays_gone(tmp_p
     db: Database = app.state.database
     with db.connect() as conn:
         assert conn.execute("SELECT * FROM students WHERE id = ?", ("uid_faculty_1",)).fetchone() is None
+        assert conn.execute("SELECT * FROM user_roles WHERE user_id = ?", ("uid_faculty_1",)).fetchall() == []
         doc_row = conn.execute("SELECT generated_by, reviewed_by, status FROM module_documents WHERE id = ?", (doc_id,)).fetchone()
     assert doc_row is not None
     assert doc_row["generated_by"] == ""

@@ -299,6 +299,14 @@ export async function fetchSubjects(): Promise<Subject[]> {
   return MAKAUT_2026_FALLBACK;
 }
 
+export async function fetchPublicConfig() {
+  return apiRequest<{
+    contactEmail: string;
+    minAge: number;
+    policyVersion: string;
+  }>("/public-config");
+}
+
 export async function fetchMe(user?: import("firebase/auth").User | null) {
   return apiRequest<{
     user: StudentProfile;
@@ -309,7 +317,13 @@ export async function fetchMe(user?: import("firebase/auth").User | null) {
 }
 
 export async function fetchAdminMe(user?: import("firebase/auth").User | null) {
-  return apiRequest<{ is_admin: boolean }>("/admin/me", {}, user);
+  return apiRequest<{
+    is_admin: boolean;
+    role?: string;
+    roleScopeType?: string;
+    roleScopeValue?: string;
+    roleExpiresAt?: string;
+  }>("/admin/me", {}, user);
 }
 
 export async function fetchAdminStats() {

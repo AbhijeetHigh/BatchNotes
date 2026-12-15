@@ -66,7 +66,7 @@ def _make_settings(tmp_path: Path, **overrides) -> Settings:
         cors_origins=("http://localhost:3000",),
         firebase_web_api_key="test-web-api-key",
         policy_version="2026-12-15",
-        admin_uids=("uid_admin_1",),
+        super_admin_uids=("uid_admin_1",),
         admin_reauth_max_age_seconds=1800,
     )
     if not overrides:
@@ -149,7 +149,14 @@ def test_admin_users_list_detail_audit_suspend_and_delete(tmp_path: Path, monkey
         priv, project_id=cfg.firebase_project_id, uid="uid_bob", email="bob@tint.edu.in", name="Bob Sen"
     )
 
-    _onboard_student(client, admin_tok, "Admin", "ADMIN01", "CSE 1")
+    assert (
+        client.post(
+            "/api/v1/auth/age-consent",
+            headers={"Authorization": f"Bearer {admin_tok}"},
+            json={"ageConfirmed": True},
+        ).status_code
+        == 200
+    )
     _onboard_student(client, alice_tok, "Alice Roy", "24CSE101", "CSE 1")
     _onboard_student(client, bob_tok, "Bob Sen", "24CSE202", "CSE 2")
 
@@ -203,7 +210,7 @@ def test_admin_users_list_detail_audit_suspend_and_delete(tmp_path: Path, monkey
             headers={"Authorization": f"Bearer {admin_tok}"},
             json={"action": "suspend", "reason": "self test"},
         ).status_code
-        == 400
+        == 403
     )
     assert (
         client.post(
@@ -257,7 +264,7 @@ def test_admin_users_list_detail_audit_suspend_and_delete(tmp_path: Path, monkey
             "/api/v1/admin/users/uid_admin_1?confirm=PERMANENT_DELETE",
             headers={"Authorization": f"Bearer {admin_tok}"},
         ).status_code
-        == 400
+        == 403
     )
     assert (
         client.delete(

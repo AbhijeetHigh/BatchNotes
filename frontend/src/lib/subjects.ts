@@ -27,10 +27,17 @@ export interface Subject {
   modules: ModuleInfo[];
 }
 
+export type UserRole = "student" | "cr" | "faculty" | "super_admin" | "teacher";
+
 export interface StudentProfile {
   id: string;
   provider: string;
-  role: "student" | "teacher";
+  role: UserRole;
+  roleScopeType?: "none" | "section" | "subject" | "global";
+  roleScopeValue?: string;
+  roleExpiresAt?: string;
+  isEnvSuperAdmin?: boolean;
+  skipProfileCompletion?: boolean;
   fullName: string;
   email: string;
   studentId: string;
@@ -169,7 +176,7 @@ export interface AdminStats {
 export interface AdminUserListItem {
   id: string;
   fullName: string;
-  role: "student" | "teacher";
+  role: UserRole;
   studentId: string;
   section: string;
   suspended: boolean;
