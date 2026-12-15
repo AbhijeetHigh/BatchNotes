@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { AgeConsentGate } from "./AgeConsentGate";
 import { useAuth } from "./AuthContext";
 import EqualizerLoader from "./EqualizerLoader";
+import { fetchModerationSummary } from "@/lib/api";
 
 const STUDENT_NAV_GROUPS = [
   {
@@ -37,19 +38,6 @@ const STUDENT_NAV_GROUPS = [
       { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
       { label: "Notes Library", href: "/library", icon: Library },
       { label: "Contribute Notes", href: "/contribute", icon: Upload },
-      { label: "Subjects & Modules", href: "/subjects", icon: BookOpen },
-    ],
-  },
-  { heading: "Account", items: [{ label: "My Profile", href: "/profile", icon: User }] },
-];
-
-const TEACHER_NAV_GROUPS = [
-  {
-    heading: "Faculty workspace",
-    items: [
-      { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
-      { label: "Notes Library", href: "/library", icon: Library },
-      { label: "Module Synthesis", href: "/ai-desk", icon: Sparkles },
       { label: "Subjects & Modules", href: "/subjects", icon: BookOpen },
     ],
   },
@@ -80,8 +68,47 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dark, setDark] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const baseNavGroups = user?.role === "teacher" ? TEACHER_NAV_GROUPS : STUDENT_NAV_GROUPS;
-  const navGroups = isAdmin
+  const [moderationBadge, setModerationBadge] = useState(0);
+  const isStaffModerator =
+    user?.role === "cr" || user?.role === "faculty" || user?.role === "super_admin";
+  const isFacultyLike = user?.role === "faculty" || user?.role === "super_admin" || user?.role === "teacher";
+
+  const baseNavGroups = (() => {
+    if (isFacultyLike) {
+      return [
+        {
+          heading: "Faculty workspace",
+          items: [
+            { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
+            { label: "Notes Library", href: "/library", icon: Library },
+            { label: "Contribute Notes", href: "/contribute", icon: Upload },
+            { label: "Module Synthesis", href: "/ai-desk", icon: Sparkles },
+            { label: "Moderation Queue", href: "/moderation", icon: Flag, badge: moderationBadge },
+            { label: "Subjects & Modules", href: "/subjects", icon: BookOpen },
+          ],
+        },
+        { heading: "Account", items: [{ label: "My Profile", href: "/profile", icon: User }] },
+      ];
+    }
+    if (user?.role === "cr") {
+      return [
+        {
+          heading: "Workspace",
+          items: [
+            ...STUDENT_NAV_GROUPS[0].items,
+            { label: "Section Reports", href: "/moderation", icon: Flag, badge: moderationBadge },
+          ],
+        },
+        STUDENT_NAV_GROUPS[1],
+      ];
+    }
+    return STUDENT_NAV_GROUPS;
+  })();
+
+  const navGroups: Array<{
+    heading: string;
+    items: Array<{ label: string; href: string; icon: typeof LayoutDashboard; badge?: number }>;
+  }> = isAdmin
     ? [
         ...baseNavGroups,
         {
@@ -95,6 +122,22 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
         },
       ]
     : baseNavGroups;
+
+  useEffect(() => {
+    if (!isStaffModerator) {
+      setModerationBadge(0);
+      return;
+    }
+    let active = true;
+    fetchModerationSummary().then((res) => {
+      if (active && res.ok) {
+        setModerationBadge(res.badgeCount || 0);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isStaffModerator, pathname]);
 
   useEffect(() => {
     const saved = localStorage.getItem("batchnotes_theme") === "dark";
@@ -120,9 +163,12 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
 
   useEffect(() => {
     if (!user) return;
-    if (pathname.startsWith("/ai-desk") && user.role !== "teacher") {
-      router.replace("/dashboard");
-    } else if (pathname.startsWith("/contribute") && user.role !== "student") {
+    if (
+      pathname.startsWith("/ai-desk") &&
+      user.role !== "faculty" &&
+      user.role !== "super_admin" &&
+      user.role !== "teacher"
+    ) {
       router.replace("/dashboard");
     }
   }, [pathname, user, router]);
@@ -232,7 +278,15 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
                       />
                     )}
                     <Icon className="relative z-10 size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                    <span className="relative z-10 truncate">{item.label}</span>
+                    <span className="relative z-10 flex-1 truncate">{item.label}</span>
+                    {typeof item.badge === "number" && item.badge > 0 && (
+                      <span
+                        aria-label={`${item.badge} pending moderation items`}
+                        className="relative z-10 inline-flex min-w-5 items-center justify-center rounded-full bg-warning px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-on-warning"
+                      >
+                        {item.badge > 99 ? "99+" : item.badge}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -249,7 +303,13 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-bold text-fg">{user.fullName}</p>
             <p className="truncate font-mono text-xs text-fg-subtle">
-              {user.role === "teacher" ? "Faculty" : `${user.section}, ${user.studentId}`}
+              {user.role === "super_admin"
+                ? "Super Admin"
+                : user.role === "faculty" || user.role === "teacher"
+                  ? "Faculty"
+                  : user.role === "cr"
+                    ? `CR · ${user.roleScopeValue || user.section}, ${user.studentId}`
+                    : `${user.section}, ${user.studentId}`}
             </p>
           </div>
         </div>

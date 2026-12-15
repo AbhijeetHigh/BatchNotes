@@ -83,7 +83,7 @@ function ContributeContent() {
 
   const loadMyContributions = useCallback(async () => {
     if (!user) return;
-    const cachedMine = getCachedNotes({ contributorId: user.id }, user.id);
+    const cachedMine = getCachedNotes({ contributorId: user.id, sort: "newest", limit: 100 }, user.id);
     const cachedStats = getCachedStats(user.id);
     if (cachedMine) {
       setMyNotes(cachedMine.notes);
@@ -95,7 +95,7 @@ function ContributeContent() {
 
     const [notesRes, statsRes] = await Promise.all([
       fetchNotes(
-        { contributorId: user.id },
+        { contributorId: user.id, sort: "newest", limit: 100 },
         { forceRefresh: Boolean(cachedMine?.needsRefresh), userId: user.id },
       ),
       fetchStats({ forceRefresh: Boolean(cachedStats?.needsRefresh), userId: user.id }),

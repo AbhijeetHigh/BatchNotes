@@ -97,14 +97,36 @@ class Database:
                     contributor_section TEXT NOT NULL,
                     ai_status TEXT NOT NULL,
                     ai_review_json TEXT,
+                    uploaded_as_role TEXT NOT NULL DEFAULT 'student',
+                    role_tier INTEGER NOT NULL DEFAULT 1,
+                    helpful_count INTEGER NOT NULL DEFAULT 0,
                     visibility TEXT NOT NULL DEFAULT 'visible',
                     hidden_reason TEXT NOT NULL DEFAULT '',
+                    soft_deleted_at TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )""",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS uploaded_as_role TEXT NOT NULL DEFAULT 'student'",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS role_tier INTEGER NOT NULL DEFAULT 1",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS helpful_count INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE notes ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'visible'",
                 "ALTER TABLE notes ADD COLUMN IF NOT EXISTS hidden_reason TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS soft_deleted_at TEXT NOT NULL DEFAULT ''",
+                """UPDATE notes
+                   SET role_tier = CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END
+                   WHERE role_tier != CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END""",
                 "CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_recommended ON notes(visibility, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_newest ON notes(visibility, created_at DESC, id DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_helpful ON notes(visibility, helpful_count DESC, created_at DESC, id DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_subj_recommended ON notes(visibility, subject_id, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)",
+                """CREATE TABLE IF NOT EXISTS note_votes (
+                    note_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (note_id, user_id)
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_note_votes_user ON note_votes(user_id)",
                 """CREATE TABLE IF NOT EXISTS reports (
                     id TEXT PRIMARY KEY,
                     note_id TEXT NOT NULL,
@@ -112,25 +134,85 @@ class Database:
                     reason TEXT NOT NULL,
                     details TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'open',
+                    cr_reviewed_by TEXT NOT NULL DEFAULT '',
+                    cr_reviewed_at TEXT NOT NULL DEFAULT '',
+                    cr_decision TEXT NOT NULL DEFAULT '',
+                    cr_reason TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     resolved_by TEXT NOT NULL DEFAULT '',
                     resolved_at TEXT NOT NULL DEFAULT '',
                     resolution_note TEXT NOT NULL DEFAULT ''
                 )""",
+                "ALTER TABLE reports ADD COLUMN IF NOT EXISTS cr_reviewed_by TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE reports ADD COLUMN IF NOT EXISTS cr_reviewed_at TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE reports ADD COLUMN IF NOT EXISTS cr_decision TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE reports ADD COLUMN IF NOT EXISTS cr_reason TEXT NOT NULL DEFAULT ''",
                 "CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)",
                 "CREATE INDEX IF NOT EXISTS idx_reports_note ON reports(note_id)",
-                """CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open_unique
-                    ON reports(note_id, reporter_user_id) WHERE status = 'open'""",
+                "DROP INDEX IF EXISTS idx_reports_open_unique",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_active_unique
+                    ON reports(note_id, reporter_user_id) WHERE status IN ('open', 'cr_confirmed', 'cr_rejected')""",
+                """CREATE TABLE IF NOT EXISTS note_contests (
+                    id TEXT PRIMARY KEY,
+                    note_id TEXT NOT NULL,
+                    uploader_id TEXT NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at TEXT NOT NULL,
+                    reviewed_by TEXT NOT NULL DEFAULT '',
+                    reviewed_at TEXT NOT NULL DEFAULT '',
+                    review_note TEXT NOT NULL DEFAULT ''
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_note_contests_note ON note_contests(note_id)",
+                "CREATE INDEX IF NOT EXISTS idx_note_contests_status ON note_contests(status)",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_note_contests_one_open
+                    ON note_contests(note_id) WHERE status = 'open'""",
+                """CREATE TABLE IF NOT EXISTS user_flags (
+                    id TEXT PRIMARY KEY,
+                    target_user_id TEXT NOT NULL,
+                    flagged_by TEXT NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at TEXT NOT NULL,
+                    reviewed_by TEXT NOT NULL DEFAULT '',
+                    reviewed_at TEXT NOT NULL DEFAULT '',
+                    resolution_note TEXT NOT NULL DEFAULT ''
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_user_flags_status ON user_flags(status, created_at DESC)",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_user_flags_one_open
+                    ON user_flags(target_user_id, flagged_by) WHERE status = 'open'""",
                 """CREATE TABLE IF NOT EXISTS audit_log (
                     id TEXT PRIMARY KEY,
-                    admin_uid TEXT NOT NULL,
+                    admin_uid TEXT NOT NULL DEFAULT '',
+                    actor_user_id TEXT NOT NULL DEFAULT '',
+                    actor_role TEXT NOT NULL DEFAULT 'super_admin',
                     action TEXT NOT NULL,
                     target_type TEXT NOT NULL,
                     target_id TEXT NOT NULL,
+                    scope TEXT NOT NULL DEFAULT '',
                     reason TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 )""",
+                "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS actor_user_id TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS actor_role TEXT NOT NULL DEFAULT 'super_admin'",
+                "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT ''",
+                "UPDATE audit_log SET actor_user_id = admin_uid WHERE actor_user_id = '' AND admin_uid != ''",
                 "CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at)",
+                """CREATE TABLE IF NOT EXISTS user_roles (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    scope_type TEXT NOT NULL,
+                    scope_value TEXT NOT NULL DEFAULT '',
+                    granted_by TEXT NOT NULL,
+                    granted_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL DEFAULT '',
+                    revoked_at TEXT NOT NULL DEFAULT ''
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id, revoked_at)",
+                "CREATE INDEX IF NOT EXISTS idx_user_roles_expires ON user_roles(expires_at)",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_user_roles_one_active
+                    ON user_roles(user_id) WHERE revoked_at = ''""",
                 """CREATE TABLE IF NOT EXISTS module_documents (
                     id TEXT PRIMARY KEY,
                     subject_id TEXT NOT NULL,
@@ -223,11 +305,22 @@ class Database:
                         contributor_section TEXT NOT NULL,
                         ai_status TEXT NOT NULL,
                         ai_review_json TEXT,
+                        uploaded_as_role TEXT NOT NULL DEFAULT 'student',
+                        role_tier INTEGER NOT NULL DEFAULT 1,
+                        helpful_count INTEGER NOT NULL DEFAULT 0,
                         visibility TEXT NOT NULL DEFAULT 'visible',
                         hidden_reason TEXT NOT NULL DEFAULT '',
+                        soft_deleted_at TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS note_votes (
+                        note_id TEXT NOT NULL,
+                        user_id TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        PRIMARY KEY (note_id, user_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_note_votes_user ON note_votes(user_id);
 
                     CREATE TABLE IF NOT EXISTS reports (
                         id TEXT PRIMARY KEY,
@@ -236,6 +329,10 @@ class Database:
                         reason TEXT NOT NULL,
                         details TEXT NOT NULL DEFAULT '',
                         status TEXT NOT NULL DEFAULT 'open',
+                        cr_reviewed_by TEXT NOT NULL DEFAULT '',
+                        cr_reviewed_at TEXT NOT NULL DEFAULT '',
+                        cr_decision TEXT NOT NULL DEFAULT '',
+                        cr_reason TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         resolved_by TEXT NOT NULL DEFAULT '',
                         resolved_at TEXT NOT NULL DEFAULT '',
@@ -243,19 +340,70 @@ class Database:
                     );
                     CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status);
                     CREATE INDEX IF NOT EXISTS idx_reports_note ON reports(note_id);
-                    CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open_unique
-                        ON reports(note_id, reporter_user_id) WHERE status = 'open';
+                    DROP INDEX IF EXISTS idx_reports_open_unique;
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_active_unique
+                        ON reports(note_id, reporter_user_id) WHERE status IN ('open', 'cr_confirmed', 'cr_rejected');
+
+                    CREATE TABLE IF NOT EXISTS note_contests (
+                        id TEXT PRIMARY KEY,
+                        note_id TEXT NOT NULL,
+                        uploader_id TEXT NOT NULL,
+                        reason TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'open',
+                        created_at TEXT NOT NULL,
+                        reviewed_by TEXT NOT NULL DEFAULT '',
+                        reviewed_at TEXT NOT NULL DEFAULT '',
+                        review_note TEXT NOT NULL DEFAULT ''
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_note_contests_note ON note_contests(note_id);
+                    CREATE INDEX IF NOT EXISTS idx_note_contests_status ON note_contests(status);
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_note_contests_one_open
+                        ON note_contests(note_id) WHERE status = 'open';
 
                     CREATE TABLE IF NOT EXISTS audit_log (
                         id TEXT PRIMARY KEY,
-                        admin_uid TEXT NOT NULL,
+                        admin_uid TEXT NOT NULL DEFAULT '',
+                        actor_user_id TEXT NOT NULL DEFAULT '',
+                        actor_role TEXT NOT NULL DEFAULT 'super_admin',
                         action TEXT NOT NULL,
                         target_type TEXT NOT NULL,
                         target_id TEXT NOT NULL,
+                        scope TEXT NOT NULL DEFAULT '',
                         reason TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL
                     );
                     CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at);
+
+                    CREATE TABLE IF NOT EXISTS user_roles (
+                        id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        scope_type TEXT NOT NULL,
+                        scope_value TEXT NOT NULL DEFAULT '',
+                        granted_by TEXT NOT NULL,
+                        granted_at TEXT NOT NULL,
+                        expires_at TEXT NOT NULL DEFAULT '',
+                        revoked_at TEXT NOT NULL DEFAULT ''
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id, revoked_at);
+                    CREATE INDEX IF NOT EXISTS idx_user_roles_expires ON user_roles(expires_at);
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_user_roles_one_active
+                        ON user_roles(user_id) WHERE revoked_at = '';
+
+                    CREATE TABLE IF NOT EXISTS user_flags (
+                        id TEXT PRIMARY KEY,
+                        target_user_id TEXT NOT NULL,
+                        flagged_by TEXT NOT NULL,
+                        reason TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'open',
+                        created_at TEXT NOT NULL,
+                        reviewed_by TEXT NOT NULL DEFAULT '',
+                        reviewed_at TEXT NOT NULL DEFAULT '',
+                        resolution_note TEXT NOT NULL DEFAULT ''
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_user_flags_status ON user_flags(status, created_at DESC);
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_user_flags_one_open
+                        ON user_flags(target_user_id, flagged_by) WHERE status = 'open';
 
                     CREATE TABLE IF NOT EXISTS module_documents (
                         id TEXT PRIMARY KEY,
@@ -320,11 +468,57 @@ class Database:
                     conn.execute("ALTER TABLE students ADD COLUMN suspended_at TEXT NOT NULL DEFAULT ''")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_students_suspended ON students(suspended)")
                 note_columns = {row["name"] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
+                if "uploaded_as_role" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN uploaded_as_role TEXT NOT NULL DEFAULT 'student'")
+                if "role_tier" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN role_tier INTEGER NOT NULL DEFAULT 1")
+                if "helpful_count" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN helpful_count INTEGER NOT NULL DEFAULT 0")
                 if "visibility" not in note_columns:
                     conn.execute("ALTER TABLE notes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'visible'")
                 if "hidden_reason" not in note_columns:
                     conn.execute("ALTER TABLE notes ADD COLUMN hidden_reason TEXT NOT NULL DEFAULT ''")
+                if "soft_deleted_at" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN soft_deleted_at TEXT NOT NULL DEFAULT ''")
+                conn.execute(
+                    """
+                    UPDATE notes
+                    SET role_tier = CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END
+                    WHERE role_tier != CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END
+                    """
+                )
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)")
+                report_columns = {row["name"] for row in conn.execute("PRAGMA table_info(reports)").fetchall()}
+                if "cr_reviewed_by" not in report_columns:
+                    conn.execute("ALTER TABLE reports ADD COLUMN cr_reviewed_by TEXT NOT NULL DEFAULT ''")
+                if "cr_reviewed_at" not in report_columns:
+                    conn.execute("ALTER TABLE reports ADD COLUMN cr_reviewed_at TEXT NOT NULL DEFAULT ''")
+                if "cr_decision" not in report_columns:
+                    conn.execute("ALTER TABLE reports ADD COLUMN cr_decision TEXT NOT NULL DEFAULT ''")
+                if "cr_reason" not in report_columns:
+                    conn.execute("ALTER TABLE reports ADD COLUMN cr_reason TEXT NOT NULL DEFAULT ''")
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_notes_recommended ON notes(visibility, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_notes_newest ON notes(visibility, created_at DESC, id DESC)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_notes_helpful ON notes(visibility, helpful_count DESC, created_at DESC, id DESC)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_notes_subj_recommended ON notes(visibility, subject_id, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)"
+                )
+                audit_columns = {row["name"] for row in conn.execute("PRAGMA table_info(audit_log)").fetchall()}
+                if "actor_user_id" not in audit_columns:
+                    conn.execute("ALTER TABLE audit_log ADD COLUMN actor_user_id TEXT NOT NULL DEFAULT ''")
+                if "actor_role" not in audit_columns:
+                    conn.execute("ALTER TABLE audit_log ADD COLUMN actor_role TEXT NOT NULL DEFAULT 'super_admin'")
+                if "scope" not in audit_columns:
+                    conn.execute("ALTER TABLE audit_log ADD COLUMN scope TEXT NOT NULL DEFAULT ''")
+                conn.execute(
+                    "UPDATE audit_log SET actor_user_id = admin_uid WHERE actor_user_id = '' AND admin_uid != ''"
+                )
 
     @contextmanager
     def connect(self) -> Iterator:
@@ -401,8 +595,18 @@ class Database:
         }
 
     @staticmethod
-    def note_row_to_dict(row, include_extracted_text: bool = True) -> dict:
+    def note_row_to_dict(
+        row,
+        include_extracted_text: bool = True,
+        *,
+        show_faculty_name: bool = False,
+        user_has_voted: bool | None = None,
+    ) -> dict:
         has_file = bool(row["storage_rel_path"])
+        uploaded_as_role = str(row["uploaded_as_role"] or "student")
+        # Treat user-submitted content as potentially from minors: never expose student/CR full names,
+        # and only expose faculty names when SHOW_FACULTY_NAME is explicitly enabled.
+        visible_name = row["contributor_name"] if (show_faculty_name and uploaded_as_role == "faculty") else ""
         out = {
             "id": row["id"],
             "subjectId": row["subject_id"],
@@ -419,17 +623,22 @@ class Database:
             "hasFileOnDisk": has_file,
             "downloadUrl": f"/api/v1/notes/{row['id']}/download" if has_file else "",
             "contributorId": row["contributor_id"],
-            # Treat user-submitted content as potentially from minors: never expose full names in shared note views.
-            "contributorName": "",
+            "contributorName": visible_name,
             "contributorStudentId": row["contributor_student_id"],
             "contributorSection": row["contributor_section"],
+            "uploadedAsRole": uploaded_as_role,
+            "roleTier": int(row["role_tier"] if row["role_tier"] is not None else 1),
+            "helpfulCount": int(row["helpful_count"] if row["helpful_count"] is not None else 0),
             "aiStatus": row["ai_status"],
             "aiReview": json.loads(row["ai_review_json"]) if row["ai_review_json"] else None,
             "visibility": row["visibility"],
             "hiddenReason": row["hidden_reason"],
+            "softDeletedAt": row["soft_deleted_at"] or "",
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }
+        if user_has_voted is not None:
+            out["userHasVoted"] = bool(user_has_voted)
         if include_extracted_text:
             out["extractedPdfText"] = row["extracted_pdf_text"]
         return out
@@ -443,6 +652,10 @@ class Database:
             "reason": row["reason"],
             "details": row["details"],
             "status": row["status"],
+            "crReviewedBy": row["cr_reviewed_by"] if "cr_reviewed_by" in row.keys() else "",
+            "crReviewedAt": row["cr_reviewed_at"] if "cr_reviewed_at" in row.keys() else "",
+            "crDecision": row["cr_decision"] if "cr_decision" in row.keys() else "",
+            "crReason": row["cr_reason"] if "cr_reason" in row.keys() else "",
             "createdAt": row["created_at"],
             "resolvedBy": row["resolved_by"],
             "resolvedAt": row["resolved_at"],
@@ -450,33 +663,95 @@ class Database:
         }
 
     @staticmethod
+    def contest_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "noteId": row["note_id"],
+            "uploaderId": row["uploader_id"],
+            "reason": row["reason"],
+            "status": row["status"],
+            "createdAt": row["created_at"],
+            "reviewedBy": row["reviewed_by"],
+            "reviewedAt": row["reviewed_at"],
+            "reviewNote": row["review_note"],
+        }
+
+    @staticmethod
+    def user_flag_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "targetUserId": row["target_user_id"],
+            "flaggedBy": row["flagged_by"],
+            "reason": row["reason"],
+            "status": row["status"],
+            "createdAt": row["created_at"],
+            "reviewedBy": row["reviewed_by"],
+            "reviewedAt": row["reviewed_at"],
+            "resolutionNote": row["resolution_note"],
+        }
+
+    @staticmethod
+    def user_role_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "userId": row["user_id"],
+            "role": row["role"],
+            "scopeType": row["scope_type"],
+            "scopeValue": row["scope_value"],
+            "grantedBy": row["granted_by"],
+            "grantedAt": row["granted_at"],
+            "expiresAt": row["expires_at"],
+            "revokedAt": row["revoked_at"],
+        }
+
+    @staticmethod
     def write_audit_log(
         conn,
-        admin_uid: str,
+        actor_user_id: str,
         action: str,
         target_type: str,
         target_id: str,
+        *,
+        actor_role: str = "super_admin",
+        scope: str = "",
         reason: str = "",
         created_at: str = "",
     ) -> str:
         entry_id = f"audit_{secrets.token_hex(8)}"
+        ts = created_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         conn.execute(
             """
-            INSERT INTO audit_log (id, admin_uid, action, target_type, target_id, reason, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO audit_log (
+                id, admin_uid, actor_user_id, actor_role, action, target_type, target_id, scope, reason, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (entry_id, admin_uid, action, target_type, target_id, reason.strip()[:500], created_at),
+            (
+                entry_id,
+                actor_user_id,
+                actor_user_id,
+                actor_role,
+                action,
+                target_type,
+                target_id,
+                scope.strip()[:120],
+                reason.strip()[:500],
+                ts,
+            ),
         )
         return entry_id
 
     @staticmethod
     def audit_row_to_dict(row) -> dict:
+        actor_id = row["actor_user_id"] or row["admin_uid"]
         return {
             "id": row["id"],
-            "adminUid": row["admin_uid"],
+            "actorUserId": actor_id,
+            "actorRole": row["actor_role"] or "super_admin",
+            "adminUid": actor_id,
             "action": row["action"],
             "targetType": row["target_type"],
             "targetId": row["target_id"],
+            "scope": row["scope"] or "",
             "reason": row["reason"],
             "createdAt": row["created_at"],
         }
@@ -535,7 +810,7 @@ class Database:
                 """
                 SELECT
                     COUNT(*) AS total_users,
-                    COALESCE(SUM(CASE WHEN role = 'teacher' THEN 1 ELSE 0 END), 0) AS teachers_count
+                    COALESCE(SUM(CASE WHEN role IN ('faculty', 'teacher') THEN 1 ELSE 0 END), 0) AS teachers_count
                 FROM students
                 """
             ).fetchone()
@@ -553,7 +828,7 @@ class Database:
             ).fetchone()
 
             open_reports_row = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM reports WHERE status = 'open'"
+                "SELECT COUNT(*) AS cnt FROM reports WHERE status IN ('open', 'cr_confirmed', 'cr_rejected')"
             ).fetchone()
 
             daily_rows = conn.execute(

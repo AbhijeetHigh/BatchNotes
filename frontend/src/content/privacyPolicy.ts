@@ -19,7 +19,6 @@ export const PRIVACY_POLICY_META = {
     `Draft Disclosure Notice: This privacy policy was drafted to match the BatchNotes codebase at the time of writing. Self-declaration via a ${formatMinimumAgeLabel()} confirmation checkbox is not verifiable parental consent, and this draft does not claim compliance with India's DPDP Act children's provisions (TODO_LEGAL_REVIEW).`,
   operatorName: "Samriddha Majumder, Ashmit Samanta",
   address: "Techno International New Town",
-  contactEmails: ["majumder.kol54@gmail.com", "ashmitsamanta2007@gmail.com"] as const,
   privacyOfficer: "Samriddha Majumder, Ashmit Samanta",
 } as const;
 
@@ -35,7 +34,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Google Identity, Profile & Consent Data",
         detail:
-          `Firebase user ID (UID), verified college Google email address (@tint.edu.in for students or @tict.edu.in for faculty), email verification status, Google display name, authentication provider, derived account role (student or teacher), normalized uppercase Student ID, academic section (CSE 1–5 and supported engineering programmes), onboarding status, confirmed minimum-age integer (age_confirmed_min >= ${MIN_AGE}), confirmation timestamp (age_confirmed_at), accepted privacy policy version (policy_version_accepted), and account timestamps. We do not collect your date of birth.`,
+          `Firebase user ID (UID), verified college Google email address (@tint.edu.in for students or @tict.edu.in for faculty), email verification status, Google display name, account role (student, cr, faculty, or super_admin) and role scope/expiry metadata, normalized uppercase Student ID, academic section (CSE 1–5 and supported engineering programmes), onboarding status, confirmed minimum-age integer (age_confirmed_min >= ${MIN_AGE}), confirmation timestamp (age_confirmed_at), accepted privacy policy version (policy_version_accepted), and account timestamps. We do not collect your date of birth.`,
       },
       {
         label: "Contributed Study Notes & PDF Files",
@@ -53,9 +52,9 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
           "Browser theme preference (localStorage key batchnotes_theme), short-lived client caches (sessionStorage keys for notes, stats, and subjects), Firebase Web SDK session tokens, and standard HTTP request headers/IP addresses handled transiently by web/API hosting and CDN infrastructure.",
       },
       {
-        label: "Content Moderation Reports, Suspension Flags & Admin Audit Logs",
+        label: "Moderation Reports, Contests, Faculty Flags, Suspension & Audit Logs",
         detail:
-          "When users flag notes, we store report records (reporter UID, target note ID, reason category such as copyright/spam, optional details, and resolution notes/resolver UID). For moderation and safety actions, notes track visibility state (visible, hidden, removed) and hidden_reason (including copyright takedown claimant name, contact, and summary when submitted); user accounts track suspended status, suspension reason, and timestamp. Every admin moderation, takedown, suspension, user-detail view, and deletion event writes a non-PII accountability entry (action, admin UID, target type/ID, short summary, timestamp) to audit_log.",
+          "When users flag notes, we store report records (reporter UID, target note ID, reason category such as copyright/spam, optional details, CR verification status/reason, and resolution notes/resolver UID). Uploaders may submit appeal reasons (note_contests), and faculty may escalate users to super admins (user_flags). Notes track visibility state (visible, hidden, removed), soft_deleted_at cooling-off timestamp, and hidden_reason; user accounts track suspended status, suspension reason, and timestamp. Every privileged action and super-admin user-detail view writes an entry (actor_user_id, actor_role, action, target type/ID, scope, short summary, timestamp) to audit_log.",
       },
     ],
   },
@@ -126,9 +125,9 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
           "Provides Google OAuth login and signs Firebase ID tokens. The backend downloads Google public X.509 certificates to verify ID tokens and calls Firebase Identity Toolkit Admin APIs (accounts:update for account suspension/re-enablement and accounts:delete during account removal).",
       },
       {
-        label: "Allowlisted Platform Operators (ADMIN_UIDS / ADMIN_EMAILS)",
+        label: "Role-Based Platform Moderators & Super Admins (SUPER_ADMIN_UIDS / user_roles)",
         detail:
-          "Designated administrators verified via Firebase ID tokens and a server-side UID/email allowlist may inspect reported notes (without public full-name or email display on moderation queues), view user details on an audited basis, apply moderation/takedown or suspension actions, and view server-computed aggregate totals (/api/v1/admin/stats: total users, note counts, storage MB, 30-day upload counts) without individual tracking or behavioural profiling.",
+          "Designated administrators configured server-side via environment variables (SUPER_ADMIN_UIDS / SUPER_ADMIN_EMAILS) and database-scoped moderators (CRs and faculty assigned in user_roles) may inspect reported notes within their authorized scope (without public full-name or email display on moderation queues). Super admins may view user details on an audited basis, grant or revoke elevated CR/faculty roles, apply moderation/takedown or suspension actions, and view server-computed aggregate totals (/api/v1/admin/stats) without individual tracking or behavioural profiling.",
       },
       {
         label: "Render (Backend API Hosting)",
@@ -194,7 +193,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     title: "6. Data Retention, Backups & Non-Recallable Data",
     paragraphs: [
       `We retain your profile, minimum-age (${formatMinimumAgeLabel()}) consent record, uploaded notes, PDFs, and linked AI review data for as long as your BatchNotes account remains active, or until you delete individual contributions or your entire account.`,
-      "When you delete your account (either self-service or via admin deletion using the same pipeline), your profile record, uploaded note rows (including AI review JSON), uploaded PDFs in object storage/disk, faculty assignment rows, moderation reports you filed or reports targeting your deleted notes, and Firebase Auth login are removed. If object-storage deletion temporarily fails, a transient cleanup record (storage_cleanup_jobs) retains only the user UID and storage path until the retry finishes, and the account is not marked deleted until stored files are deleted.",
+      "When you delete your account (either self-service or via super-admin deletion using the same pipeline), your profile record, active/historical user_roles rows (while prior granted_by references are pseudonymized), uploaded note rows (including AI review JSON), uploaded PDFs in object storage/disk, faculty assignment rows, user_flags rows, moderation reports and note_contests you filed or targeting your deleted notes, and Firebase Auth login are removed. If object-storage deletion temporarily fails, a transient cleanup record (storage_cleanup_jobs) retains only the user UID and storage path until the retry finishes, and the account is not marked deleted until stored files are deleted.",
     ],
     bullets: [
       {
@@ -244,7 +243,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Deletion",
         detail:
-          `Delete individual notes anytime via Notes Library / Contribute, or permanently delete your entire account in My Profile → Danger zone → Delete my account (requires typing DELETE and fresh re-authentication). If you decline our ${formatMinimumAgeLabel()} confirmation gate or cannot sign in, you can still delete your account in-app or email majumder.kol54@gmail.com / ashmitsamanta2007@gmail.com (see /account-deletion).`,
+          `Delete individual notes anytime via Notes Library / Contribute, or permanently delete your entire account in My Profile → Danger zone → Delete my account (requires typing DELETE and fresh re-authentication). If you decline our ${formatMinimumAgeLabel()} confirmation gate or cannot sign in, you can still delete your account in-app or write to the maintainer contact address listed in Section 11 and on /account-deletion.`,
       },
     ],
   },
@@ -262,7 +261,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: `How to Report an Account Under Age ${MIN_AGE}`,
         detail:
-          `Parents, guardians, faculty, or students who believe someone under ${MIN_AGE} created a BatchNotes account should contact majumder.kol54@gmail.com or ashmitsamanta2007@gmail.com with the subject 'Report Underage Account — BatchNotes' and identifying account details (such as the college email or Student ID) for prompt deletion.`,
+          `Parents, guardians, faculty, or students who believe someone under ${MIN_AGE} created a BatchNotes account should write to the contact address configured for BatchNotes (shown below) with the subject 'Report Underage Account — BatchNotes' and identifying account details (such as the college email or Student ID) for prompt deletion.`,
       },
     ],
     note:
@@ -286,9 +285,9 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
           "Only the original contributor can modify or delete a note (HTTP 403 otherwise). Account deletion ignores client-supplied IDs, requires fresh re-authentication within 5 minutes (auth_time check), and is rate-limited.",
       },
       {
-        label: "Admin Access & Destructive Operation Guards",
+        label: "Role-Based Access & Destructive Operation Guards",
         detail:
-          "Administrative routes enforce an explicit server-side UID/verified-Google-email allowlist (ADMIN_UIDS / ADMIN_EMAILS) before handling requests, block suspended accounts across all authenticated endpoints while disabling their Firebase login, log admin actions and user-detail views without exposing passwords or tokens, and require a recent sign-in within 30 minutes for destructive admin actions.",
+          "All privileged endpoints route through centralized deny-by-default permission checks (permissions.py) separating student, CR (section-scoped), faculty (subject/section-scoped), and super_admin capabilities while blocking self-review/moderation on own notes or reports. Super admin routes verify server-side SUPER_ADMIN_UIDS / SUPER_ADMIN_EMAILS config before handling requests, block suspended accounts across all authenticated endpoints while disabling their Firebase login, record actor UID/role/scope to audit_log for privileged actions and user-detail views, and require a recent sign-in within 30 minutes for destructive admin actions.",
       },
       {
         label: "File Upload & Viewer Controls",
@@ -314,8 +313,8 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       { label: "Maintainers Operating BatchNotes", detail: "Samriddha Majumder, Ashmit Samanta" },
       { label: "Campus / Mailing Address", detail: "Techno International New Town" },
       {
-        label: "Privacy Contact Emails",
-        detail: "majumder.kol54@gmail.com, ashmitsamanta2007@gmail.com",
+        label: "Privacy Contact Address",
+        detail: "Served from backend/environment CONTACT_EMAIL configuration below (never hardcoded in source files).",
       },
       { label: "Named Privacy Contact Persons", detail: "Samriddha Majumder, Ashmit Samanta" },
     ],
@@ -327,7 +326,7 @@ export const POLICY_PLACEHOLDERS: PolicyPlaceholder[] = [
   { token: "TODO_BACKUP_RETENTION", meaning: "Actual snapshot retention window of Render / PostgreSQL / object storage backups" },
   { token: "TODO_LOG_RETENTION", meaning: "Actual retention window for Render HTTP and server runtime logs" },
   { token: "TODO_DELETION_RESPONSE_DAYS", meaning: "Response SLA (e.g. 7 business days) for manual email deletion requests" },
-  { token: "TODO_AUDIT_RETENTION / TODO_TAKEDOWN_RETENTION", meaning: "Retention period for non-PII admin audit_log entries and copyright claimant takedown records" },
+  { token: "TODO_AUDIT_RETENTION / TODO_TAKEDOWN_RETENTION / TODO_USER_FLAG_RETENTION", meaning: "Retention period for non-PII admin audit_log entries, copyright claimant takedown records, and resolved user_flags" },
   { token: "TODO_POSTGRES_PROVIDER", meaning: "Managed PostgreSQL vendor name (if DATABASE_URL is enabled in production)" },
   { token: "TODO_FIREBASE_REGION / TODO_HOSTING_REGION / TODO_DATABASE_REGION", meaning: "Exact cloud deployment regions configured in Firebase, Render, PostgreSQL, and S3" },
   { token: "TODO_POLICY_NOTICE_METHOD / TODO_VERIFY", meaning: "Verify deployment host (Vercel vs static export) and notice channel for policy updates" },

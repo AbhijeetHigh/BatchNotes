@@ -4,6 +4,8 @@ import { ArrowRight, BookOpen, CheckCircle2, FileText, Layers, Upload } from "lu
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { MyModerationNotices } from "@/components/MyModerationNotices";
+import { RoleBadge } from "@/components/RoleBadge";
 import { TeacherDashboard } from "@/components/TeacherDashboard";
 import { useAuth } from "@/components/AuthContext";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -26,13 +28,13 @@ export default function DashboardPage() {
     if (!user) return;
     const cachedStats = getCachedStats(user.id);
     if (cachedStats) setStats(cachedStats.stats);
-    const cachedNotes = getCachedNotes({}, user.id);
+    const cachedNotes = getCachedNotes({ sort: "newest", limit: 12 }, user.id);
     if (cachedNotes) setRecent(cachedNotes.notes.slice(0, 4));
 
     Promise.all([
       fetchStats({ forceRefresh: Boolean(cachedStats?.needsRefresh), userId: user.id }),
       fetchSubjects(),
-      fetchNotes({}, { forceRefresh: Boolean(cachedNotes?.needsRefresh), userId: user.id }),
+      fetchNotes({ sort: "newest", limit: 12 }, { forceRefresh: Boolean(cachedNotes?.needsRefresh), userId: user.id }),
       fetchModuleDocuments(),
     ]).then(([s, subs, notesRes, docsRes]) => {
       if (s) setStats(s);
@@ -42,7 +44,7 @@ export default function DashboardPage() {
     });
   }, [user]);
 
-  if (user?.role === "teacher") {
+  if (user?.role === "faculty" || user?.role === "teacher") {
     return (
       <AppShell title="Faculty Dashboard">
         <TeacherDashboard />
@@ -117,6 +119,8 @@ export default function DashboardPage() {
           />
         </section>
 
+        <MyModerationNotices />
+
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -144,6 +148,8 @@ export default function DashboardPage() {
             </div>
           )}
         </section>
+
+        <MyModerationNotices />
 
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -237,7 +243,10 @@ export default function DashboardPage() {
                           {n.moduleNumber} · {n.contributorSection}
                         </p>
                       </div>
-                      <StatusBadge status={n.aiStatus} />
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <RoleBadge uploadedAsRole={n.uploadedAsRole} section={n.contributorSection} />
+                        <StatusBadge status={n.aiStatus} />
+                      </div>
                     </div>
                     <div className="mt-2 flex items-center justify-between text-xs text-fg-subtle">
                       <span>

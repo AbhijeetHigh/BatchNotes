@@ -45,10 +45,10 @@ function SubjectsContent() {
 
   useEffect(() => {
     if (!user || !activeSubjectId) return;
-    const cachedSubNotes = getCachedNotes({ subjectId: activeSubjectId }, user.id);
+    const cachedSubNotes = getCachedNotes({ subjectId: activeSubjectId, sort: "recommended", limit: 100 }, user.id);
     if (cachedSubNotes) setSubjectNotes(cachedSubNotes.notes);
     fetchNotes(
-      { subjectId: activeSubjectId },
+      { subjectId: activeSubjectId, sort: "recommended", limit: 100 },
       { forceRefresh: Boolean(cachedSubNotes?.needsRefresh), userId: user.id },
     ).then((res) => {
       if (res.ok) setSubjectNotes(res.notes);

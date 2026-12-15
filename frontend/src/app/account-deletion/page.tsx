@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Mail, ShieldCheck, Trash2 } from "lucide-react";
+import { PublicContactLinks } from "@/components/PublicContactLinks";
 import { AccountDeletionQuickAction, PublicLegalLayout } from "@/components/PublicLegalLayout";
 import { MIN_AGE, formatMinimumAgeLabel } from "@/lib/agePolicy";
 
@@ -76,19 +77,8 @@ export default function AccountDeletionPage() {
                 {`If you graduated, lost access to your college Google account, want to report an account below the minimum age (${MIN_AGE}), or cannot complete in-app re-authentication, email your request to our privacy maintainers (Samriddha Majumder & Ashmit Samanta, Techno International New Town):`}
               </p>
 
-              <div className="mt-3 flex flex-col gap-2 rounded-xl border border-border bg-sunken px-4 py-3 font-mono text-xs font-bold text-fg sm:text-sm">
-                <a
-                  href="mailto:majumder.kol54@gmail.com?subject=BatchNotes%20Account%20Deletion%20Request"
-                  className="text-primary underline underline-offset-2 hover:opacity-80"
-                >
-                  majumder.kol54@gmail.com
-                </a>
-                <a
-                  href="mailto:ashmitsamanta2007@gmail.com?subject=BatchNotes%20Account%20Deletion%20Request"
-                  className="text-primary underline underline-offset-2 hover:opacity-80"
-                >
-                  ashmitsamanta2007@gmail.com
-                </a>
+              <div className="mt-3 rounded-xl border border-border bg-sunken px-4 py-3 text-xs font-bold text-fg sm:text-sm">
+                <PublicContactLinks subject="BatchNotes Account Deletion Request" />
               </div>
 
               <p className="mt-4 text-sm font-semibold text-fg">Include these details so we can verify ownership:</p>

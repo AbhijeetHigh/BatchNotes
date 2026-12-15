@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertCircle, ArrowUpRight, Printer, Trash2 } from "lucide-react";
+import { PublicContactLinks } from "@/components/PublicContactLinks";
 import { PublicLegalLayout } from "@/components/PublicLegalLayout";
 import { MIN_AGE } from "@/lib/agePolicy";
 import {
@@ -121,20 +122,14 @@ export default function PrivacyPolicyPage() {
               )}
 
               {(section.id === "children-age" || section.id === "contact") && (
-                <div className="mt-4 flex flex-wrap gap-2.5 pt-1 print:hidden">
-                  {PRIVACY_POLICY_META.contactEmails.map((email) => (
-                    <a
-                      key={email}
-                      href={
-                        section.id === "children-age"
-                          ? `mailto:${email}?subject=${encodeURIComponent(`Report Under-${MIN_AGE} Account — BatchNotes`)}`
-                          : `mailto:${email}?subject=${encodeURIComponent("BatchNotes Privacy Inquiry")}`
-                      }
-                      className="inline-flex min-h-10 items-center rounded-lg border border-border-strong bg-bg px-3 py-1.5 font-mono text-xs font-semibold text-primary transition-colors hover:bg-sunken"
-                    >
-                      {email}
-                    </a>
-                  ))}
+                <div className="mt-4 pt-1 print:hidden">
+                  <PublicContactLinks
+                    subject={
+                      section.id === "children-age"
+                        ? `Report Under-${MIN_AGE} Account — BatchNotes`
+                        : "BatchNotes Privacy Inquiry"
+                    }
+                  />
                 </div>
               )}
             </section>

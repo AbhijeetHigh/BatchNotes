@@ -1,7 +1,19 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Eye, Flag, Pencil, RefreshCw, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Flag,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Sparkles,
+  ThumbsUp,
+  Trash2,
+} from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -11,14 +23,25 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import EqualizerLoader from "@/components/EqualizerLoader";
 import { PdfPreviewModal } from "@/components/PdfPreviewModal";
 import { ReportNoteModal } from "@/components/ReportNoteModal";
+import { RoleBadge } from "@/components/RoleBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SubjectSelect } from "@/components/SubjectSelect";
 import { useToast } from "@/components/ToastProvider";
 import { AnimatedHeadline } from "@/components/TypeMotion";
 import { PageEnter } from "@/components/WorkspaceMotion";
-import { deleteNote, fetchNotes, fetchSubjects, getCachedNotes, updateNote } from "@/lib/api";
-import { AI_STATUSES, SECTIONS, type NoteContribution, type Subject } from "@/lib/subjects";
+import { deleteNote, fetchNotes, fetchSubjects, getCachedNotes, toggleNoteHelpful, updateNote } from "@/lib/api";
+import { AI_STATUSES, SECTIONS, type NoteContribution, type NoteSort, type Subject } from "@/lib/subjects";
 import { cn, formatDate, formatFileSize } from "@/lib/utils";
+
+function parseSortParam(raw: string | null): NoteSort {
+  if (raw === "newest" || raw === "helpful") return raw;
+  return "recommended";
+}
+
+function parsePageParam(raw: string | null): number {
+  const n = Number(raw || "1");
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+}
 
 function LibraryContent() {
   const { user } = useAuth();
@@ -33,10 +56,15 @@ function LibraryContent() {
   const [aiStatus, setAiStatus] = useState(searchParams.get("aiStatus") || "");
   const [moduleNum, setModuleNum] = useState(searchParams.get("module") || "");
   const [onlyMine, setOnlyMine] = useState(searchParams.get("mine") === "1");
+  const [sort, setSort] = useState<NoteSort>(() => parseSortParam(searchParams.get("sort")));
+  const [page, setPage] = useState<number>(() => parsePageParam(searchParams.get("page")));
 
   const [notes, setNotes] = useState<NoteContribution[]>([]);
+  const [totalNotes, setTotalNotes] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loadingList, setLoadingList] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [votingId, setVotingId] = useState("");
   const [previewNote, setPreviewNote] = useState<NoteContribution | null>(null);
   const [editTarget, setEditTarget] = useState<NoteContribution | null>(null);
   const [editTopic, setEditTopic] = useState("");
@@ -70,6 +98,8 @@ function LibraryContent() {
     setAiStatus(searchParams.get("aiStatus") || "");
     setModuleNum(searchParams.get("module") || "");
     setOnlyMine(searchParams.get("mine") === "1");
+    setSort(parseSortParam(searchParams.get("sort")));
+    setPage(parsePageParam(searchParams.get("page")));
     lastWrittenQueryRef.current = spString;
   }, [spString, searchParams]);
 
@@ -83,18 +113,25 @@ function LibraryContent() {
     if (aiStatus) params.set("aiStatus", aiStatus);
     if (moduleNum) params.set("module", moduleNum);
     if (onlyMine) params.set("mine", "1");
+    if (sort !== "recommended") params.set("sort", sort);
+    if (page > 1) params.set("page", String(page));
     const qs = params.toString();
     lastWrittenQueryRef.current = qs;
     const targetUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
     if (window.location.pathname + window.location.search !== targetUrl) {
       window.history.replaceState(null, "", targetUrl);
     }
-  }, [debouncedQuery, subjectId, section, aiStatus, moduleNum, onlyMine]);
+  }, [debouncedQuery, subjectId, section, aiStatus, moduleNum, onlyMine, sort, page]);
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 250);
+    const timer = setTimeout(() => {
+      if (debouncedQuery !== query) {
+        setPage(1);
+        setDebouncedQuery(query);
+      }
+    }, 250);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, debouncedQuery]);
 
   const loadNotes = useCallback(
     async (forceRefresh = false) => {
@@ -107,11 +144,16 @@ function LibraryContent() {
         aiStatus,
         moduleNumber: moduleNum,
         contributorId: onlyMine ? user.id : undefined,
+        sort,
+        page,
+        limit: 20,
       };
 
       const cached = getCachedNotes(filters, user.id);
       if (cached) {
         setNotes(cached.notes);
+        setTotalNotes(cached.total);
+        setTotalPages(cached.totalPages);
         setLoadingList(false);
         if (!forceRefresh && !cached.needsRefresh) {
           setRefreshing(false);
@@ -132,13 +174,15 @@ function LibraryContent() {
       setRefreshing(false);
       if (res.ok) {
         setNotes(res.notes);
+        setTotalNotes(res.total);
+        setTotalPages(res.totalPages);
       } else if (!cached) {
         showToast(res.error, "danger");
       } else if (forceRefresh) {
         showToast(`${res.error} Showing cached notes instead.`, "warning");
       }
     },
-    [user, debouncedQuery, subjectId, section, aiStatus, moduleNum, onlyMine, showToast],
+    [user, debouncedQuery, subjectId, section, aiStatus, moduleNum, onlyMine, sort, page, showToast],
   );
 
   useEffect(() => {
@@ -157,6 +201,26 @@ function LibraryContent() {
     setAiStatus("");
     setModuleNum("");
     setOnlyMine(false);
+    setSort("recommended");
+    setPage(1);
+  };
+
+  const handleToggleHelpful = async (note: NoteContribution) => {
+    if (votingId) return;
+    setVotingId(note.id);
+    const res = await toggleNoteHelpful(note.id);
+    setVotingId("");
+    if (!res.ok) {
+      showToast(res.error, "danger");
+      return;
+    }
+    setNotes((prev) =>
+      prev.map((item) =>
+        item.id === note.id
+          ? { ...item, helpfulCount: res.helpfulCount, userHasVoted: res.userHasVoted }
+          : item,
+      ),
+    );
   };
 
   const openEditModal = (note: NoteContribution) => {
@@ -267,6 +331,7 @@ function LibraryContent() {
                 subjects={subjects}
                 value={subjectId}
                 onChange={(val) => {
+                  setPage(1);
                   setSubjectId(val);
                   setModuleNum("");
                 }}
@@ -281,7 +346,10 @@ function LibraryContent() {
               <select
                 id="lib-section"
                 value={section}
-                onChange={(e) => setSection(e.target.value)}
+                onChange={(e) => {
+                  setPage(1);
+                  setSection(e.target.value);
+                }}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
               >
                 <option value="">All Sections (CSE 1–5)</option>
@@ -300,7 +368,10 @@ function LibraryContent() {
               <select
                 id="lib-status"
                 value={aiStatus}
-                onChange={(e) => setAiStatus(e.target.value)}
+                onChange={(e) => {
+                  setPage(1);
+                  setAiStatus(e.target.value);
+                }}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
               >
                 <option value="">All Statuses</option>
@@ -321,7 +392,10 @@ function LibraryContent() {
               <select
                 id="lib-module"
                 value={moduleNum}
-                onChange={(e) => setModuleNum(e.target.value)}
+                onChange={(e) => {
+                  setPage(1);
+                  setModuleNum(e.target.value);
+                }}
                 className="rounded-lg border border-border bg-surface px-3 py-1.5 text-sm text-fg focus:border-primary focus:outline-none"
               >
                 <option value="">All Modules / Exp.</option>
@@ -337,18 +411,40 @@ function LibraryContent() {
                       </option>
                     ))}
               </select>
+
+              <label htmlFor="lib-sort" className="text-xs font-bold text-fg">
+                Sort:
+              </label>
+              <select
+                id="lib-sort"
+                value={sort}
+                onChange={(e) => {
+                  setPage(1);
+                  setSort(parseSortParam(e.target.value));
+                }}
+                aria-label="Sort notes"
+                className="rounded-lg border border-border bg-surface px-3 py-1.5 text-sm text-fg focus:border-primary focus:outline-none"
+              >
+                <option value="recommended">Recommended</option>
+                <option value="newest">Newest</option>
+                <option value="helpful">Most helpful</option>
+              </select>
+
               <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-fg-muted">
                 {loadingList
                   ? "Loading..."
                   : refreshing
-                    ? `${notes.length} cached · syncing…`
-                    : `${notes.length} result${notes.length === 1 ? "" : "s"}`}
+                    ? `${totalNotes} cached · syncing…`
+                    : `${totalNotes} result${totalNotes === 1 ? "" : "s"}`}
               </span>
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 py-1 text-xs font-medium text-fg">
                 <input
                   type="checkbox"
                   checked={onlyMine}
-                  onChange={(e) => setOnlyMine(e.target.checked)}
+                  onChange={(e) => {
+                    setPage(1);
+                    setOnlyMine(e.target.checked);
+                  }}
                   className="size-3.5 accent-primary"
                 />
                 <span>My Uploads Only</span>
@@ -419,6 +515,7 @@ function LibraryContent() {
                           <span className="rounded-full border border-teal/20 bg-teal-soft px-2.5 py-0.5 font-mono text-xs font-medium text-teal">
                             {n.contributorSection}
                           </span>
+                          <RoleBadge uploadedAsRole={n.uploadedAsRole} section={n.contributorSection} />
                         </div>
                         <h2 className="font-display text-xl font-bold text-fg">{n.topic}</h2>
                         <p className="mt-0.5 text-xs text-fg-muted">
@@ -439,10 +536,37 @@ function LibraryContent() {
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-fg-subtle">
                       <div>
                         PDF: <strong className="text-fg">{n.fileName}</strong> ({formatFileSize(n.fileSizeBytes)}) · Contributor{" "}
-                        <span className="font-mono">{n.contributorStudentId || n.contributorSection || "Verified"}</span> (
-                        {n.contributorSection}), {formatDate(n.createdAt)}
+                        <span className="font-mono">
+                          {n.contributorName || n.contributorStudentId || n.contributorSection || "Verified"}
+                        </span>{" "}
+                        ({n.contributorSection}), {formatDate(n.createdAt)}
                       </div>
                       <div className="flex flex-wrap gap-2">
+                        {!isOwner ? (
+                          <button
+                            type="button"
+                            disabled={votingId === n.id}
+                            onClick={() => handleToggleHelpful(n)}
+                            aria-pressed={Boolean(n.userHasVoted)}
+                            className={cn(
+                              "inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 font-medium transition-colors disabled:opacity-60",
+                              n.userHasVoted
+                                ? "border-primary/40 bg-primary-soft text-primary"
+                                : "border-border bg-bg text-fg hover:bg-sunken",
+                            )}
+                          >
+                            <ThumbsUp className="size-3.5" aria-hidden="true" />
+                            <span>Helpful</span>
+                            <span className="font-mono text-[11px]">({n.helpfulCount ?? 0})</span>
+                          </button>
+                        ) : (
+                          (n.helpfulCount ?? 0) > 0 && (
+                            <span className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg-muted">
+                              <ThumbsUp className="size-3.5" aria-hidden="true" />
+                              <span className="font-mono text-[11px]">{n.helpfulCount}</span>
+                            </span>
+                          )
+                        )}
                         {n.hasFileOnDisk && (
                           <>
                             <button
@@ -496,6 +620,38 @@ function LibraryContent() {
                 );
               })}
             </AnimatePresence>
+
+            {totalPages > 1 && (
+              <nav
+                aria-label="Library pagination"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-xs"
+              >
+                <p className="text-fg-muted">
+                  Page <strong className="text-fg">{page}</strong> of{" "}
+                  <strong className="text-fg">{totalPages}</strong> · {totalNotes} notes
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={page <= 1 || loadingList}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-border bg-bg px-3 py-1.5 font-semibold text-fg hover:bg-sunken disabled:opacity-50"
+                  >
+                    <ChevronLeft className="size-3.5" aria-hidden="true" />
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={page >= totalPages || loadingList}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-border bg-bg px-3 py-1.5 font-semibold text-fg hover:bg-sunken disabled:opacity-50"
+                  >
+                    Next
+                    <ChevronRight className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </nav>
+            )}
           </div>
         )}
       </PageEnter>

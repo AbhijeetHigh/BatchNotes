@@ -7,6 +7,12 @@ from dotenv import load_dotenv
 MIN_AGE = 16
 
 
+def _parse_bool_env(raw: str | None, default: bool = False) -> bool:
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass(frozen=True)
 class Settings:
     port: int
@@ -35,8 +41,12 @@ class Settings:
     report_rate_window_seconds: int = 60
     policy_version: str = "2026-12-15"
     min_age: int = MIN_AGE
-    admin_uids: tuple[str, ...] = ()
-    admin_emails: tuple[str, ...] = ()
+    super_admin_uids: tuple[str, ...] = ()
+    super_admin_emails: tuple[str, ...] = ()
+    contact_email: str = ""
+    show_faculty_name: bool = False
+    hard_delete_cooloff_hours: int = 24
+    role_cache_ttl_seconds: int = 60
     admin_reauth_max_age_seconds: int = 1800
     admin_stats_cache_ttl_seconds: int = 60
 
@@ -60,12 +70,13 @@ class Settings:
         load_dotenv(backend_root / ".env", override=False)
         raw_origins = os.getenv("CORS_ORIGINS", "*").strip()
         origins = tuple(o.strip() for o in raw_origins.split(",") if o.strip()) or ("*",)
-        raw_admins = os.getenv("ADMIN_UIDS", "").strip()
-        admins = tuple(uid.strip() for uid in raw_admins.split(",") if uid.strip())
-        raw_admin_emails = os.getenv("ADMIN_EMAILS", "").strip()
-        admin_emails = tuple(
-            addr.strip().lower() for addr in raw_admin_emails.split(",") if addr.strip() and "@" in addr
+        raw_super_uids = os.getenv("SUPER_ADMIN_UIDS", "").strip() or os.getenv("ADMIN_UIDS", "").strip()
+        super_admin_uids = tuple(uid.strip() for uid in raw_super_uids.split(",") if uid.strip())
+        raw_super_emails = os.getenv("SUPER_ADMIN_EMAILS", "").strip() or os.getenv("ADMIN_EMAILS", "").strip()
+        super_admin_emails = tuple(
+            addr.strip().lower() for addr in raw_super_emails.split(",") if addr.strip() and "@" in addr
         )
+        raw_cache_ttl = max(1, int(os.getenv("ROLE_CACHE_TTL_SECONDS", "60")))
         return cls(
             port=int(os.getenv("PORT", "8000")),
             data_dir=backend_root / "data",
@@ -92,8 +103,12 @@ class Settings:
             report_rate_window_seconds=max(10, int(os.getenv("REPORT_RATE_WINDOW_SECONDS", "60"))),
             policy_version=os.getenv("POLICY_VERSION", "2026-12-15").strip() or "2026-12-15",
             min_age=max(1, int(os.getenv("MIN_AGE", str(MIN_AGE)))),
-            admin_uids=admins,
-            admin_emails=admin_emails,
+            super_admin_uids=super_admin_uids,
+            super_admin_emails=super_admin_emails,
+            contact_email=os.getenv("CONTACT_EMAIL", "").strip(),
+            show_faculty_name=_parse_bool_env(os.getenv("SHOW_FACULTY_NAME"), False),
+            hard_delete_cooloff_hours=max(0, int(os.getenv("HARD_DELETE_COOLOFF_HOURS", "24"))),
+            role_cache_ttl_seconds=min(60, raw_cache_ttl),
             admin_reauth_max_age_seconds=max(60, int(os.getenv("ADMIN_REAUTH_MAX_AGE_SECONDS", "1800"))),
             admin_stats_cache_ttl_seconds=max(1, int(os.getenv("ADMIN_STATS_CACHE_TTL_SECONDS", "60"))),
         )

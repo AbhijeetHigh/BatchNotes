@@ -27,10 +27,17 @@ export interface Subject {
   modules: ModuleInfo[];
 }
 
+export type UserRole = "student" | "cr" | "faculty" | "super_admin" | "teacher";
+
 export interface StudentProfile {
   id: string;
   provider: string;
-  role: "student" | "teacher";
+  role: UserRole;
+  roleScopeType?: "none" | "section" | "subject" | "global";
+  roleScopeValue?: string;
+  roleExpiresAt?: string;
+  isEnvSuperAdmin?: boolean;
+  skipProfileCompletion?: boolean;
   fullName: string;
   email: string;
   studentId: string;
@@ -59,6 +66,10 @@ export interface AiReview {
 
 export type NoteVisibility = "visible" | "hidden" | "removed";
 
+export type UploadRoleLabel = "student" | "cr" | "faculty";
+
+export type NoteSort = "recommended" | "newest" | "helpful";
+
 export type ReportReason =
   | "copyright"
   | "wrong/misleading"
@@ -66,7 +77,7 @@ export type ReportReason =
   | "spam"
   | "other";
 
-export type ReportStatus = "open" | "resolved" | "dismissed";
+export type ReportStatus = "open" | "cr_confirmed" | "cr_rejected" | "resolved" | "dismissed";
 
 export const REPORT_REASONS: Array<{
   value: ReportReason;
@@ -108,25 +119,62 @@ export interface NoteReport {
   reason: ReportReason | string;
   details: string;
   status: ReportStatus;
+  crReviewedBy?: string;
+  crReviewedAt?: string;
+  crDecision?: string;
+  crReason?: string;
   createdAt: string;
   resolvedBy: string;
   resolvedAt: string;
   resolutionNote: string;
 }
 
+export interface NoteContest {
+  id: string;
+  noteId: string;
+  uploaderId: string;
+  reason: string;
+  status: "open" | "resolved" | "dismissed";
+  createdAt: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  reviewNote: string;
+}
+
+export interface ModerationNotice {
+  noteId: string;
+  topic: string;
+  subjectCode: string;
+  moduleNumber: number;
+  kind: "under_review" | "moderated";
+  visibility: NoteVisibility;
+  reason: string;
+  updatedAt: string;
+  contest: NoteContest | null;
+  canContest: boolean;
+}
+
 export interface ModerationQueueCounts {
   openReports: number;
   flaggedNotes: number;
+  crConfirmedNotes?: number;
   hiddenNotes: number;
   removedNotes: number;
+  openContests?: number;
 }
 
 export interface ModerationQueueItem {
   note: NoteContribution;
   openReportCount: number;
   totalReportCount: number;
+  crConfirmedCount?: number;
+  crRejectedCount?: number;
+  crVerified?: boolean;
+  openContestCount?: number;
+  contests?: NoteContest[];
   reasons: string[];
   latestReportAt: string;
+  oldestActiveReportAt?: string;
   reports: NoteReport[];
 }
 
@@ -169,7 +217,7 @@ export interface AdminStats {
 export interface AdminUserListItem {
   id: string;
   fullName: string;
-  role: "student" | "teacher";
+  role: UserRole;
   studentId: string;
   section: string;
   suspended: boolean;
@@ -183,14 +231,74 @@ export interface AdminUserDetail extends StudentProfile {
   suspendedAt?: string;
 }
 
+export interface FacultyStudentItem {
+  id: string;
+  fullName: string;
+  section: string;
+  role: UserRole;
+  joinedAt: string;
+  notesCount: number;
+  status: "active" | "suspended";
+}
+
+export interface AdminUserFlagItem {
+  id: string;
+  targetUserId: string;
+  flaggedBy: string;
+  reason: string;
+  status: "open" | "reviewed" | "dismissed";
+  createdAt: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  resolutionNote: string;
+  targetName: string;
+  targetEmail: string;
+  targetSection: string;
+  targetSuspended: boolean;
+  flaggerName: string;
+  flaggerRole: string;
+}
+
 export interface AuditLogEntry {
   id: string;
   adminUid: string;
+  actorUserId?: string;
+  actorRole?: string;
+  scope?: string;
   action: string;
   targetType: string;
   targetId: string;
   reason: string;
   createdAt: string;
+}
+
+export interface AdminRoleEntry {
+  id: string;
+  userId: string;
+  role: "cr" | "faculty" | "super_admin";
+  scopeType: "section" | "subject" | "global";
+  scopeValue: string;
+  grantedBy: string;
+  grantedAt: string;
+  expiresAt: string;
+  revokedAt: string;
+  fullName: string;
+  email: string;
+  studentId: string;
+  userSection: string;
+  expiringSoon?: boolean;
+}
+
+export interface AdminRoleCandidate {
+  id: string;
+  fullName: string;
+  email: string;
+  studentId: string;
+  section: string;
+  role: UserRole;
+  suspended: boolean;
+  isEnvSuperAdmin: boolean;
+  activeRole: string;
 }
 
 export interface NoteContribution {
@@ -213,10 +321,15 @@ export interface NoteContribution {
   contributorName: string;
   contributorStudentId: string;
   contributorSection: string;
+  uploadedAsRole?: UploadRoleLabel;
+  roleTier?: number;
+  helpfulCount?: number;
+  userHasVoted?: boolean;
   aiStatus: AiStatus;
   aiReview: AiReview | null;
   visibility?: NoteVisibility;
   hiddenReason?: string;
+  softDeletedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

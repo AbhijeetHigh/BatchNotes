@@ -20,10 +20,13 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AdminShell } from "@/components/AdminShell";
 import EqualizerLoader from "@/components/EqualizerLoader";
 import { PdfPreviewModal } from "@/components/PdfPreviewModal";
+import { PermanentDeleteNoteModal } from "@/components/PermanentDeleteNoteModal";
+import { RoleBadge } from "@/components/RoleBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
 import {
   copyrightTakedownNote,
+  correctNoteRoleLabel,
   fetchModerationQueue,
   moderateNote,
   permanentDeleteAdminNote,
@@ -35,6 +38,7 @@ import type {
   ModerationQueueItem,
   NoteContribution,
   NoteReport,
+  UploadRoleLabel,
 } from "@/lib/subjects";
 import { cn, formatDate, formatFileSize } from "@/lib/utils";
 
@@ -45,6 +49,7 @@ type ActionDialog =
   | { kind: "resolve"; report: NoteReport; noteTopic: string; action: "resolve" | "dismiss" }
   | { kind: "takedown"; note: NoteContribution }
   | { kind: "delete"; note: NoteContribution }
+  | { kind: "role_label"; note: NoteContribution }
   | null;
 
 const REASON_LABELS: Record<string, string> = {
@@ -97,14 +102,14 @@ export default function AdminModerationPage() {
 
   const [dialog, setDialog] = useState<ActionDialog>(null);
   const [reasonInput, setReasonInput] = useState("");
+  const [roleLabelInput, setRoleLabelInput] = useState<UploadRoleLabel>("student");
   const [claimantName, setClaimantName] = useState("");
   const [claimantContact, setClaimantContact] = useState("");
-  const [deleteStepChecked, setDeleteStepChecked] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [needsReauth, setNeedsReauth] = useState(false);
   const [reauthPassword, setReauthPassword] = useState("");
   const [dialogError, setDialogError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [cooloffHours, setCooloffHours] = useState(24);
 
   const loadQueue = useCallback(async (targetView: QueueView) => {
     setLoading(true);
@@ -117,6 +122,9 @@ export default function AdminModerationPage() {
     }
     setItems(res.items || []);
     if (res.counts) setCounts(res.counts);
+    if (typeof res.hardDeleteCooloffHours === "number") {
+      setCooloffHours(res.hardDeleteCooloffHours);
+    }
     setLoading(false);
   }, []);
 
@@ -136,10 +144,11 @@ export default function AdminModerationPage() {
   const openDialog = (next: ActionDialog) => {
     setDialog(next);
     setReasonInput("");
+    setRoleLabelInput(
+      next && next.kind === "role_label" ? next.note.uploadedAsRole || "student" : "student",
+    );
     setClaimantName("");
     setClaimantContact("");
-    setDeleteStepChecked(false);
-    setDeleteConfirmText("");
     setNeedsReauth(false);
     setReauthPassword("");
     setDialogError("");
@@ -258,22 +267,21 @@ export default function AdminModerationPage() {
       return;
     }
 
-    if (dialog.kind === "delete") {
-      if (!deleteStepChecked || deleteConfirmText.trim() !== "PERMANENT_DELETE") {
-        setDialogError('Check the confirmation box and type "PERMANENT_DELETE" exactly.');
-        return;
-      }
+    if (dialog.kind === "role_label") {
       setSubmitting(true);
-      const res = await permanentDeleteAdminNote(dialog.note.id);
+      const res = await correctNoteRoleLabel(dialog.note.id, {
+        uploadedAsRole: roleLabelInput,
+        reason: reasonInput.trim(),
+      });
       setSubmitting(false);
       if (!res.ok) {
-        checkFreshAuthError(res.status, res.error);
         setDialogError(res.error);
         return;
       }
-      showToast("Note and its PDF file were permanently deleted.", "success");
+      showToast(`Upload role label updated to ${roleLabelInput}.`, "success");
       setDialog(null);
       await loadQueue(view);
+      return;
     }
   };
 
@@ -414,6 +422,7 @@ export default function AdminModerationPage() {
                       onPreview={() => setPreviewNote(n)}
                       onModerate={(action) => openDialog({ kind: "moderate", note: n, action })}
                       onTakedown={() => openDialog({ kind: "takedown", note: n })}
+                      onCorrectRoleLabel={() => openDialog({ kind: "role_label", note: n })}
                       onDeleteForever={() => openDialog({ kind: "delete", note: n })}
                       onResolveReport={(report, action) =>
                         openDialog({ kind: "resolve", report, noteTopic: n.topic, action })
@@ -439,6 +448,7 @@ export default function AdminModerationPage() {
                           {n.subjectCode} · M{n.moduleNumber}
                         </span>
                         <VisibilityPill visibility={n.visibility} />
+                        <RoleBadge uploadedAsRole={n.uploadedAsRole} section={n.contributorSection} />
                         <StatusBadge status={n.aiStatus} />
                       </div>
                       <h3 className="mt-1.5 font-display text-base font-bold text-fg">{n.topic}</h3>
@@ -451,6 +461,11 @@ export default function AdminModerationPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {item.crVerified && (
+                      <span className="rounded-full border border-teal/35 bg-teal-soft px-2.5 py-0.5 text-[11px] font-bold text-teal">
+                        CR-verified report
+                      </span>
+                    )}
                     <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-bold text-warning">
                       {item.openReportCount} open / {item.totalReportCount} total
                     </span>
@@ -532,6 +547,13 @@ export default function AdminModerationPage() {
                     )}
                     <button
                       type="button"
+                      onClick={() => openDialog({ kind: "role_label", note: n })}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-semibold text-fg"
+                    >
+                      Edit Label
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => openDialog({ kind: "delete", note: n })}
                       className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-danger/40 bg-danger px-3 py-1.5 text-xs font-bold text-on-danger"
                     >
@@ -572,8 +594,36 @@ export default function AdminModerationPage() {
         onClose={() => setPreviewNote(null)}
       />
 
+      {dialog?.kind === "delete" && (
+        <PermanentDeleteNoteModal
+          note={dialog.note}
+          cooloffHours={cooloffHours}
+          submitting={submitting}
+          error={dialogError}
+          onClose={() => !submitting && setDialog(null)}
+          onConfirm={async (payload) => {
+            setSubmitting(true);
+            setDialogError("");
+            const res = await permanentDeleteAdminNote(dialog.note.id, {
+              reason: payload.reason,
+              reasonCategory: payload.reasonCategory,
+              secondConfirm: payload.secondConfirm,
+            });
+            setSubmitting(false);
+            if (!res.ok) {
+              checkFreshAuthError(res.status, res.error);
+              setDialogError(res.error);
+              return;
+            }
+            showToast("Note and its PDF file were permanently deleted.", "success");
+            setDialog(null);
+            await loadQueue(view);
+          }}
+        />
+      )}
+
       {/* Action Dialogs */}
-      {dialog && (
+      {dialog && dialog.kind !== "delete" && (
         <div
           role="dialog"
           aria-modal="true"
@@ -590,16 +640,14 @@ export default function AdminModerationPage() {
                 <span
                   className={cn(
                     "grid size-10 shrink-0 place-items-center rounded-lg",
-                    dialog.kind === "delete" || (dialog.kind === "moderate" && dialog.action === "remove")
+                    dialog.kind === "moderate" && dialog.action === "remove"
                       ? "bg-danger-soft text-danger"
                       : dialog.kind === "takedown" || (dialog.kind === "moderate" && dialog.action === "hide")
                         ? "bg-warning-soft text-warning"
                         : "bg-primary-soft text-primary",
                   )}
                 >
-                  {dialog.kind === "delete" ? (
-                    <AlertTriangle className="size-5" aria-hidden="true" />
-                  ) : dialog.kind === "takedown" ? (
+                  {dialog.kind === "takedown" ? (
                     <Copyright className="size-5" aria-hidden="true" />
                   ) : (
                     <ShieldAlert className="size-5" aria-hidden="true" />
@@ -616,7 +664,7 @@ export default function AdminModerationPage() {
                     {dialog.kind === "resolve" &&
                       (dialog.action === "resolve" ? "Resolve Report" : "Dismiss Report")}
                     {dialog.kind === "takedown" && "Apply Copyright Takedown"}
-                    {dialog.kind === "delete" && "Permanently Delete Note & PDF"}
+                    {dialog.kind === "role_label" && "Correct Upload Role Label"}
                   </h2>
                   <p className="mt-0.5 text-xs text-fg-muted">
                     {dialog.kind === "resolve" ? dialog.noteTopic : dialog.note.topic}
@@ -711,6 +759,39 @@ export default function AdminModerationPage() {
                 </div>
               )}
 
+              {dialog.kind === "role_label" && (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="role-label-select" className="mb-1 block text-xs font-bold text-fg">
+                      Upload Role Label
+                    </label>
+                    <select
+                      id="role-label-select"
+                      value={roleLabelInput}
+                      onChange={(e) => setRoleLabelInput(e.target.value as UploadRoleLabel)}
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                    >
+                      <option value="student">Student (no badge)</option>
+                      <option value="cr">CR (Section Representative)</option>
+                      <option value="faculty">Faculty</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="role-label-reason" className="mb-1 block text-xs font-bold text-fg">
+                      Reason <span className="font-normal text-fg-subtle">(optional)</span>
+                    </label>
+                    <input
+                      id="role-label-reason"
+                      type="text"
+                      value={reasonInput}
+                      onChange={(e) => setReasonInput(e.target.value)}
+                      placeholder="e.g. Verified official faculty handout"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg"
+                    />
+                  </div>
+                </div>
+              )}
+
               {dialog.kind === "takedown" && (
                 <div className="space-y-3">
                   <p className="text-xs text-fg-muted">
@@ -764,46 +845,6 @@ export default function AdminModerationPage() {
                 </div>
               )}
 
-              {dialog.kind === "delete" && (
-                <div className="space-y-3">
-                  <div className="rounded-xl border border-danger/35 bg-danger-soft/70 p-3.5 text-xs text-fg space-y-1">
-                    <p className="font-bold text-danger">Irreversible Permanent Deletion</p>
-                    <p>
-                      File <strong>{dialog.note.fileName}</strong>, its database row, AI review, and all linked reports
-                      will be permanently destroyed. If storage deletion fails, the database record is preserved so
-                      nothing is left orphaned.
-                    </p>
-                  </div>
-
-                  <label className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-3 text-xs text-fg cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={deleteStepChecked}
-                      onChange={(e) => setDeleteStepChecked(e.target.checked)}
-                      className="mt-0.5 size-4 rounded border-border accent-danger"
-                    />
-                    <span>
-                      Confirmation Step 1: I have verified this file should be permanently destroyed from object storage
-                      and cannot be restored later.
-                    </span>
-                  </label>
-
-                  <div>
-                    <label htmlFor="perm-del-confirm" className="mb-1 block text-xs font-bold text-fg">
-                      Confirmation Step 2: Type <code className="font-mono text-danger">PERMANENT_DELETE</code>
-                    </label>
-                    <input
-                      id="perm-del-confirm"
-                      type="text"
-                      value={deleteConfirmText}
-                      onChange={(e) => setDeleteConfirmText(e.target.value)}
-                      placeholder="PERMANENT_DELETE"
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-fg focus:border-danger focus:outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-
               <div className="flex justify-end gap-2.5 pt-2">
                 <button
                   type="button"
@@ -815,24 +856,20 @@ export default function AdminModerationPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={
-                    submitting ||
-                    (dialog.kind === "delete" &&
-                      (!deleteStepChecked || deleteConfirmText.trim() !== "PERMANENT_DELETE"))
-                  }
+                  disabled={submitting}
                   className={cn(
                     "inline-flex min-h-11 min-w-36 items-center justify-center rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-50",
-                    dialog.kind === "delete" || (dialog.kind === "moderate" && dialog.action === "remove")
+                    dialog.kind === "moderate" && dialog.action === "remove"
                       ? "bg-danger text-on-danger"
                       : "bg-primary text-on-primary",
                   )}
                 >
                   {submitting ? (
                     <EqualizerLoader size="sm" label="Applying…" />
-                  ) : dialog.kind === "delete" ? (
-                    "Delete Forever"
                   ) : dialog.kind === "takedown" ? (
                     "Apply Takedown"
+                  ) : dialog.kind === "role_label" ? (
+                    "Save Label"
                   ) : dialog.kind === "resolve" ? (
                     dialog.action === "resolve" ? "Mark Resolved" : "Dismiss Report"
                   ) : dialog.action === "hide" ? (
@@ -859,6 +896,7 @@ function FragmentRow({
   onPreview,
   onModerate,
   onTakedown,
+  onCorrectRoleLabel,
   onDeleteForever,
   onResolveReport,
 }: {
@@ -868,6 +906,7 @@ function FragmentRow({
   onPreview: () => void;
   onModerate: (action: "hide" | "remove" | "restore") => void;
   onTakedown: () => void;
+  onCorrectRoleLabel: () => void;
   onDeleteForever: () => void;
   onResolveReport: (report: NoteReport, action: "resolve" | "dismiss") => void;
 }) {
@@ -880,6 +919,7 @@ function FragmentRow({
             <span className="rounded bg-primary-soft px-1.5 py-0.5 font-mono font-bold text-primary">
               {n.subjectCode} · M{n.moduleNumber}
             </span>
+            <RoleBadge uploadedAsRole={n.uploadedAsRole} section={n.contributorSection} />
             <StatusBadge status={n.aiStatus} />
           </div>
           <p className="mt-1 font-semibold text-fg">{n.topic}</p>
@@ -900,6 +940,11 @@ function FragmentRow({
 
         <td className="px-4 py-3.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
+            {item.crVerified && (
+              <span className="rounded-full border border-teal/35 bg-teal-soft px-2 py-0.5 text-[11px] font-bold text-teal">
+                CR-verified report
+              </span>
+            )}
             <span className="rounded-full bg-warning-soft px-2 py-0.5 font-bold text-warning">
               {item.openReportCount} open / {item.totalReportCount} total
             </span>
@@ -990,6 +1035,13 @@ function FragmentRow({
             )}
             <button
               type="button"
+              onClick={onCorrectRoleLabel}
+              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-fg hover:bg-sunken"
+            >
+              Edit Label
+            </button>
+            <button
+              type="button"
               onClick={onDeleteForever}
               className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-danger px-2.5 py-1 text-xs font-bold text-on-danger hover:opacity-90"
             >
@@ -1036,9 +1088,13 @@ function ReportList({
                   "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
                   rep.status === "open"
                     ? "bg-warning-soft text-warning"
-                    : rep.status === "resolved"
-                      ? "bg-success-soft text-success"
-                      : "bg-sunken text-fg-muted",
+                    : rep.status === "cr_confirmed"
+                      ? "bg-teal-soft text-teal"
+                      : rep.status === "cr_rejected"
+                        ? "bg-sunken text-fg-muted"
+                        : rep.status === "resolved"
+                          ? "bg-success-soft text-success"
+                          : "bg-sunken text-fg-muted",
                 )}
               >
                 {rep.status}
@@ -1049,13 +1105,18 @@ function ReportList({
               </span>
             </div>
             {rep.details && <p className="text-fg-muted">{rep.details}</p>}
+            {rep.crReason && (
+              <p className="text-[11px] text-fg-subtle">
+                <strong>CR Review ({rep.status}):</strong> {rep.crReason}
+              </p>
+            )}
             {rep.resolutionNote && (
               <p className="text-[11px] text-fg-subtle">
                 <strong>Resolution:</strong> {rep.resolutionNote}
               </p>
             )}
           </div>
-          {rep.status === "open" && (
+          {(rep.status === "open" || rep.status === "cr_confirmed" || rep.status === "cr_rejected") && (
             <div className="flex items-center gap-1.5">
               <button
                 type="button"

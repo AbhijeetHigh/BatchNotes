@@ -53,7 +53,7 @@ def _make_settings(tmp_path: Path, **overrides) -> Settings:
         gemini_api_key="",
         open_ai_api_key="",
         cors_origins=("http://localhost:3000",),
-        admin_uids=("uid_admin_1", "uid_admin_2"),
+        super_admin_uids=("uid_admin_1", "uid_admin_2"),
         admin_reauth_max_age_seconds=1800,
     )
     if not overrides:
@@ -125,7 +125,7 @@ def test_admin_endpoints_enforce_401_403_200_and_hide_route_existence(tmp_path: 
 
 def test_admin_allowlist_fail_closed_when_empty(tmp_path: Path) -> None:
     priv, pub = _generate_rsa_pair()
-    cfg = _make_settings(tmp_path, admin_uids=())
+    cfg = _make_settings(tmp_path, super_admin_uids=())
     verifier = FirebaseVerifier(cfg.firebase_project_id, fixed_keys={"test-kid": pub})
     app = app_main.create_app(cfg, verifier=verifier)
     client = TestClient(app)
@@ -201,21 +201,22 @@ def test_admin_destructive_action_requires_fresh_auth_within_30_minutes(tmp_path
 
 
 def test_admin_emails_allowlist_and_env_configuration(tmp_path: Path, monkeypatch) -> None:
-    # Settings.from_env() fails closed when ADMIN_EMAILS is unset and parses ADMIN_EMAILS cleanly when set.
+    # Settings.from_env() fails closed when SUPER_ADMIN_EMAILS is unset and parses it cleanly when set.
+    monkeypatch.delenv("SUPER_ADMIN_EMAILS", raising=False)
     monkeypatch.delenv("ADMIN_EMAILS", raising=False)
     monkeypatch.setenv("BATCHNOTES_BACKEND_DIR", str(tmp_path))
     empty_cfg = Settings.from_env(tmp_path)
-    assert empty_cfg.admin_emails == ()
+    assert empty_cfg.super_admin_emails == ()
 
-    monkeypatch.setenv("ADMIN_EMAILS", "admin1@example.com, Admin2@Example.com ")
+    monkeypatch.setenv("SUPER_ADMIN_EMAILS", "admin1@example.com, Admin2@Example.com ")
     parsed_cfg = Settings.from_env(tmp_path)
-    assert parsed_cfg.admin_emails == ("admin1@example.com", "admin2@example.com")
+    assert parsed_cfg.super_admin_emails == ("admin1@example.com", "admin2@example.com")
 
     priv, pub = _generate_rsa_pair()
     cfg = _make_settings(
         tmp_path,
-        admin_uids=(),
-        admin_emails=("admin1@example.com", "admin2@example.com"),
+        super_admin_uids=(),
+        super_admin_emails=("admin1@example.com", "admin2@example.com"),
     )
     verifier = FirebaseVerifier(cfg.firebase_project_id, fixed_keys={"test-kid": pub})
     app = app_main.create_app(cfg, verifier=verifier)
@@ -265,8 +266,8 @@ def test_admin_emails_allowlist_and_env_configuration(tmp_path: Path, monkeypatc
     assert client.get("/api/v1/admin/me", headers={"Authorization": f"Bearer {outsider_gmail_tok}"}).status_code == 403
     assert client.get("/api/v1/admin/status", headers={"Authorization": f"Bearer {outsider_gmail_tok}"}).status_code == 403
 
-    # Removing an email from admin_emails immediately revokes access even if a DB row exists.
-    revoked_cfg = _make_settings(tmp_path, admin_uids=(), admin_emails=())
+    # Removing an email from super_admin_emails immediately revokes access even if a DB row exists.
+    revoked_cfg = _make_settings(tmp_path, super_admin_uids=(), super_admin_emails=())
     revoked_app = app_main.create_app(revoked_cfg, verifier=verifier)
     revoked_client = TestClient(revoked_app)
     assert revoked_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {admin1_tok}"}).status_code == 403
