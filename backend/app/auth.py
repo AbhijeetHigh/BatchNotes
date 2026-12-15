@@ -7,7 +7,7 @@ from cryptography.x509 import load_pem_x509_certificate
 import httpx
 import jwt
 
-from .config import Settings
+from .config import MIN_AGE, Settings
 from .subjects import SECTIONS
 
 FIREBASE_CERTS_URL = (
@@ -105,10 +105,18 @@ def needs_profile_completion(student: dict | None) -> bool:
     )
 
 
-def needs_age_confirmation(student: dict | None) -> bool:
+def needs_age_confirmation(student: dict | None, min_age: int = MIN_AGE) -> bool:
     if not student:
         return True
-    return not bool(student.get("ageConfirmed"))
+    return int(student.get("ageConfirmedMin") or 0) < min_age
+
+
+def apply_age_status(student: dict, min_age: int = MIN_AGE) -> dict:
+    confirmed_min = int(student.get("ageConfirmedMin") or 0)
+    student["ageConfirmedMin"] = confirmed_min
+    student["ageConfirmed"] = confirmed_min >= min_age
+    student["minAge"] = min_age
+    return student
 
 
 def extract_provider(claims: dict) -> str:

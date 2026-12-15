@@ -37,6 +37,8 @@ export interface StudentProfile {
   section: string;
   profileCompleted: boolean;
   ageConfirmed?: boolean;
+  ageConfirmedMin?: number;
+  minAge?: number;
   ageConfirmedAt?: string;
   policyVersionAccepted?: string;
   createdAt?: string;
@@ -102,7 +104,6 @@ export interface NoteReport {
   id: string;
   noteId: string;
   reporterUserId: string;
-  reporterName?: string;
   reporterStudentId?: string;
   reason: ReportReason | string;
   details: string;

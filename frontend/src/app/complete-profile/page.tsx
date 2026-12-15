@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/AuthContext";
+import { MIN_AGE, formatAgeValidationError } from "@/lib/agePolicy";
 import EqualizerLoader from "@/components/EqualizerLoader";
 import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
 import { saveProfile } from "@/lib/api";
@@ -50,7 +51,7 @@ export default function CompleteProfilePage() {
     if (!ageConfirmed) {
       errs.push({
         fieldId: "cp-age-confirm",
-        message: "Confirm that you are 18 or older and have read the Privacy Policy.",
+        message: formatAgeValidationError(),
       });
     }
     setErrors(errs);
@@ -155,7 +156,7 @@ export default function CompleteProfilePage() {
               className="mt-0.5 size-4 shrink-0 accent-primary"
             />
             <span>
-              I confirm I am <strong>18 or older</strong> and have read the{" "}
+              I confirm I am <strong>{MIN_AGE} or older</strong> and have read the{" "}
               <Link href="/privacy" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
                 Privacy Policy
               </Link>
@@ -172,7 +173,7 @@ export default function CompleteProfilePage() {
           </button>
 
           <p className="text-center text-xs leading-relaxed text-fg-subtle">
-            Under 18 or prefer not to proceed? Use Switch Account above or review{" "}
+            Under {MIN_AGE} or prefer not to proceed? Use Switch Account above or review{" "}
             <Link href="/account-deletion" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
               Account Deletion
             </Link>

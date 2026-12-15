@@ -229,17 +229,20 @@ def test_moderation_hide_remove_restore_hides_from_normal_endpoints(tmp_path: Pa
         resp = client.request(method, path, headers={"Authorization": f"Bearer {reporter_tok}"})
         assert resp.status_code == 403
 
-    # Admin moderation queue groups report under note without exposing reporter email
+    # Admin moderation queue groups report under note without exposing full names or emails (minor privacy).
     q = client.get("/api/v1/admin/moderation?view=open", headers={"Authorization": f"Bearer {admin_tok}"})
     assert q.status_code == 200
     body = q.json()
     assert body["counts"]["openReports"] == 1
     assert len(body["items"]) == 1
     assert body["items"][0]["note"]["id"] == note_id
+    assert body["items"][0]["note"]["contributorName"] == ""
+    assert "contributorEmail" not in body["items"][0]["note"]
     assert body["items"][0]["openReportCount"] == 1
     assert body["items"][0]["reasons"] == ["inappropriate"]
     assert body["items"][0]["reports"][0]["reporterStudentId"] == "24CSE102"
     assert "reporterEmail" not in body["items"][0]["reports"][0]
+    assert "reporterName" not in body["items"][0]["reports"][0]
 
     # Hide note
     hide_res = client.post(

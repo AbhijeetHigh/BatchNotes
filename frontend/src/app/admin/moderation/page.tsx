@@ -443,8 +443,9 @@ export default function AdminModerationPage() {
                       </div>
                       <h3 className="mt-1.5 font-display text-base font-bold text-fg">{n.topic}</h3>
                       <p className="text-xs text-fg-muted">
-                        {n.fileName} ({formatFileSize(n.fileSizeBytes)}) · {n.contributorName} (
-                        <span className="font-mono">{n.contributorStudentId || "—"}</span> · {n.contributorSection || "—"})
+                        {n.fileName} ({formatFileSize(n.fileSizeBytes)}) ·{" "}
+                        <span className="font-mono">{n.contributorStudentId || n.contributorId}</span> ·{" "}
+                        {n.contributorSection || "—"}
                       </p>
                     </div>
                   </div>
@@ -893,8 +894,7 @@ function FragmentRow({
         </td>
 
         <td className="px-4 py-3.5 text-xs">
-          <p className="font-semibold text-fg">{n.contributorName || "Unknown"}</p>
-          <p className="font-mono text-fg-muted">{n.contributorStudentId || "—"}</p>
+          <p className="font-mono font-semibold text-fg">{n.contributorStudentId || n.contributorId}</p>
           <p className="text-fg-subtle">{n.contributorSection || "—"}</p>
         </td>
 
@@ -1044,7 +1044,7 @@ function ReportList({
                 {rep.status}
               </span>
               <span className="text-fg-subtle">
-                by {rep.reporterName || "Student"} ({rep.reporterStudentId || rep.reporterUserId}) ·{" "}
+                by <span className="font-mono">{rep.reporterStudentId || rep.reporterUserId}</span> ·{" "}
                 {formatDate(rep.createdAt)}
               </span>
             </div>

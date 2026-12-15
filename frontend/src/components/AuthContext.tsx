@@ -3,6 +3,7 @@
 import { onAuthStateChanged, signOut as fbSignOut, type User } from "firebase/auth";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { clearAllApiCaches, fetchAdminMe, fetchMe } from "@/lib/api";
+import { MIN_AGE } from "@/lib/agePolicy";
 import { auth } from "@/lib/firebase";
 import { SECTIONS, type StudentProfile } from "@/lib/subjects";
 
@@ -146,7 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         loading,
         needsProfileCompletion: !!user && isProfileIncomplete(user),
-        needsAgeConfirmation: !!user && !user.ageConfirmed,
+        needsAgeConfirmation: !!user && (user.ageConfirmedMin ?? 0) < (user.minAge ?? MIN_AGE),
         isAdmin,
         backendError,
         refreshProfile,

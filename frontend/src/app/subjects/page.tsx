@@ -253,7 +253,7 @@ function SubjectsContent() {
                         Module {n.moduleNumber}: {n.topic}
                       </p>
                       <p className="mt-0.5 text-xs text-fg-muted">
-                        {n.contributorSection}, {n.contributorName}, {n.fileName}
+                        {n.contributorSection}, {n.fileName}
                       </p>
                     </div>
                     <StatusBadge status={n.aiStatus} />

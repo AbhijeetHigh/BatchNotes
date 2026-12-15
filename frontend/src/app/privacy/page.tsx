@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertCircle, ArrowUpRight, Printer, Trash2 } from "lucide-react";
 import { PublicLegalLayout } from "@/components/PublicLegalLayout";
+import { MIN_AGE } from "@/lib/agePolicy";
 import {
   POLICY_PLACEHOLDERS,
   PRIVACY_POLICY_META,
@@ -101,6 +102,12 @@ export default function PrivacyPolicyPage() {
                 </ul>
               )}
 
+              {section.note && (
+                <div className="mt-4 rounded-xl border border-warning/35 bg-warning-soft/50 px-3.5 py-2.5 text-xs leading-relaxed text-fg">
+                  {section.note}
+                </div>
+              )}
+
               {section.id === "your-rights" && (
                 <div className="mt-4 pt-2 print:hidden">
                   <Link
@@ -120,7 +127,7 @@ export default function PrivacyPolicyPage() {
                       key={email}
                       href={
                         section.id === "children-age"
-                          ? `mailto:${email}?subject=${encodeURIComponent("Report Under-18 Account — BatchNotes")}`
+                          ? `mailto:${email}?subject=${encodeURIComponent(`Report Under-${MIN_AGE} Account — BatchNotes`)}`
                           : `mailto:${email}?subject=${encodeURIComponent("BatchNotes Privacy Inquiry")}`
                       }
                       className="inline-flex min-h-10 items-center rounded-lg border border-border-strong bg-bg px-3 py-1.5 font-mono text-xs font-semibold text-primary transition-colors hover:bg-sunken"

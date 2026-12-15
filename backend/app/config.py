@@ -4,6 +4,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+MIN_AGE = 16
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -32,6 +34,7 @@ class Settings:
     report_rate_limit: int = 10
     report_rate_window_seconds: int = 60
     policy_version: str = "2026-12-15"
+    min_age: int = MIN_AGE
     admin_uids: tuple[str, ...] = ()
     admin_emails: tuple[str, ...] = ()
     admin_reauth_max_age_seconds: int = 1800
@@ -88,6 +91,7 @@ class Settings:
             report_rate_limit=max(1, int(os.getenv("REPORT_RATE_LIMIT", "10"))),
             report_rate_window_seconds=max(10, int(os.getenv("REPORT_RATE_WINDOW_SECONDS", "60"))),
             policy_version=os.getenv("POLICY_VERSION", "2026-12-15").strip() or "2026-12-15",
+            min_age=max(1, int(os.getenv("MIN_AGE", str(MIN_AGE)))),
             admin_uids=admins,
             admin_emails=admin_emails,
             admin_reauth_max_age_seconds=max(60, int(os.getenv("ADMIN_REAUTH_MAX_AGE_SECONDS", "1800"))),

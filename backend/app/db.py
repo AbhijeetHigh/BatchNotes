@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 from typing import Iterator
 
+from .config import MIN_AGE
 from .subjects import SECTIONS, STATUS_CORRECTION, STATUS_NEEDS_REVIEW, STATUS_PENDING, STATUS_VERIFIED, SUBJECTS
 
 
@@ -55,6 +56,7 @@ class Database:
                     section TEXT NOT NULL DEFAULT '',
                     profile_completed BOOLEAN NOT NULL DEFAULT FALSE,
                     age_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+                    age_confirmed_min INTEGER NOT NULL DEFAULT 0,
                     age_confirmed_at TEXT NOT NULL DEFAULT '',
                     policy_version_accepted TEXT NOT NULL DEFAULT '',
                     suspended BOOLEAN NOT NULL DEFAULT FALSE,
@@ -67,6 +69,7 @@ class Database:
                     ON students(student_id) WHERE student_id != ''""",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'student'",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed_min INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed_at TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS policy_version_accepted TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS suspended BOOLEAN NOT NULL DEFAULT FALSE",
@@ -187,6 +190,7 @@ class Database:
                         section TEXT NOT NULL DEFAULT '',
                         profile_completed INTEGER NOT NULL DEFAULT 0,
                         age_confirmed INTEGER NOT NULL DEFAULT 0,
+                        age_confirmed_min INTEGER NOT NULL DEFAULT 0,
                         age_confirmed_at TEXT NOT NULL DEFAULT '',
                         policy_version_accepted TEXT NOT NULL DEFAULT '',
                         suspended INTEGER NOT NULL DEFAULT 0,
@@ -302,6 +306,8 @@ class Database:
                     conn.execute("ALTER TABLE students ADD COLUMN role TEXT NOT NULL DEFAULT 'student'")
                 if "age_confirmed" not in columns:
                     conn.execute("ALTER TABLE students ADD COLUMN age_confirmed INTEGER NOT NULL DEFAULT 0")
+                if "age_confirmed_min" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN age_confirmed_min INTEGER NOT NULL DEFAULT 0")
                 if "age_confirmed_at" not in columns:
                     conn.execute("ALTER TABLE students ADD COLUMN age_confirmed_at TEXT NOT NULL DEFAULT ''")
                 if "policy_version_accepted" not in columns:
@@ -351,7 +357,8 @@ class Database:
             conn.close()
 
     @staticmethod
-    def student_row_to_dict(row) -> dict:
+    def student_row_to_dict(row, min_age: int = MIN_AGE) -> dict:
+        confirmed_min = int(row["age_confirmed_min"])
         return {
             "id": row["id"],
             "provider": row["provider"],
@@ -361,7 +368,9 @@ class Database:
             "studentId": row["student_id"],
             "section": row["section"],
             "profileCompleted": bool(row["profile_completed"]),
-            "ageConfirmed": bool(row["age_confirmed"]),
+            "ageConfirmedMin": confirmed_min,
+            "ageConfirmed": confirmed_min >= min_age,
+            "minAge": min_age,
             "ageConfirmedAt": row["age_confirmed_at"],
             "policyVersionAccepted": row["policy_version_accepted"],
             "suspended": bool(row["suspended"]),
@@ -410,7 +419,8 @@ class Database:
             "hasFileOnDisk": has_file,
             "downloadUrl": f"/api/v1/notes/{row['id']}/download" if has_file else "",
             "contributorId": row["contributor_id"],
-            "contributorName": row["contributor_name"],
+            # Treat user-submitted content as potentially from minors: never expose full names in shared note views.
+            "contributorName": "",
             "contributorStudentId": row["contributor_student_id"],
             "contributorSection": row["contributor_section"],
             "aiStatus": row["ai_status"],

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useAuth } from "@/components/AuthContext";
 import EqualizerLoader from "@/components/EqualizerLoader";
+import { MIN_AGE, formatAgeValidationError, formatMinimumAgeLabel } from "@/lib/agePolicy";
 import { auth, firebaseInitError } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +30,7 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
 
   const handleGoogleSignIn = async () => {
     if (!ageConfirmed) {
-      setError("Please confirm that you are 18 or older and have read the Privacy Policy.");
+      setError(formatAgeValidationError());
       checkboxRef.current?.focus();
       return;
     }
@@ -110,7 +111,7 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
           className="mt-0.5 size-4 shrink-0 accent-primary"
         />
         <span>
-          I confirm I am <strong>18 or older</strong> and have read the{" "}
+          I confirm I am <strong>{MIN_AGE} or older</strong> and have read the{" "}
           <Link href="/privacy" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
             Privacy Policy
           </Link>
@@ -142,7 +143,9 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
       <div className="mt-4 rounded-xl border border-border bg-bg px-3.5 py-3 text-xs leading-relaxed text-fg-muted">
         <p><strong className="text-fg">Students:</strong> @tint.edu.in</p>
         <p className="mt-1"><strong className="text-fg">Faculty:</strong> @tict.edu.in</p>
-        <p className="mt-2">Personal Gmail and other email domains are not permitted. 18+ users only (no date of birth is collected).</p>
+        <p className="mt-2">
+          Personal Gmail and other email domains are not permitted. {formatMinimumAgeLabel()} users only (self-declared; no date of birth is collected).
+        </p>
       </div>
     </section>
   );
