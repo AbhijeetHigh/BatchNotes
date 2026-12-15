@@ -132,15 +132,39 @@ class Database:
                     reason TEXT NOT NULL,
                     details TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'open',
+                    cr_reviewed_by TEXT NOT NULL DEFAULT '',
+                    cr_reviewed_at TEXT NOT NULL DEFAULT '',
+                    cr_decision TEXT NOT NULL DEFAULT '',
+                    cr_reason TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     resolved_by TEXT NOT NULL DEFAULT '',
                     resolved_at TEXT NOT NULL DEFAULT '',
                     resolution_note TEXT NOT NULL DEFAULT ''
                 )""",
+                "ALTER TABLE reports ADD COLUMN IF NOT EXISTS cr_reviewed_by TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE reports ADD COLUMN IF NOT EXISTS cr_reviewed_at TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE reports ADD COLUMN IF NOT EXISTS cr_decision TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE reports ADD COLUMN IF NOT EXISTS cr_reason TEXT NOT NULL DEFAULT ''",
                 "CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)",
                 "CREATE INDEX IF NOT EXISTS idx_reports_note ON reports(note_id)",
-                """CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open_unique
-                    ON reports(note_id, reporter_user_id) WHERE status = 'open'""",
+                "DROP INDEX IF EXISTS idx_reports_open_unique",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_active_unique
+                    ON reports(note_id, reporter_user_id) WHERE status IN ('open', 'cr_confirmed', 'cr_rejected')""",
+                """CREATE TABLE IF NOT EXISTS note_contests (
+                    id TEXT PRIMARY KEY,
+                    note_id TEXT NOT NULL,
+                    uploader_id TEXT NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at TEXT NOT NULL,
+                    reviewed_by TEXT NOT NULL DEFAULT '',
+                    reviewed_at TEXT NOT NULL DEFAULT '',
+                    review_note TEXT NOT NULL DEFAULT ''
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_note_contests_note ON note_contests(note_id)",
+                "CREATE INDEX IF NOT EXISTS idx_note_contests_status ON note_contests(status)",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_note_contests_one_open
+                    ON note_contests(note_id) WHERE status = 'open'""",
                 """CREATE TABLE IF NOT EXISTS audit_log (
                     id TEXT PRIMARY KEY,
                     admin_uid TEXT NOT NULL DEFAULT '',
@@ -288,6 +312,10 @@ class Database:
                         reason TEXT NOT NULL,
                         details TEXT NOT NULL DEFAULT '',
                         status TEXT NOT NULL DEFAULT 'open',
+                        cr_reviewed_by TEXT NOT NULL DEFAULT '',
+                        cr_reviewed_at TEXT NOT NULL DEFAULT '',
+                        cr_decision TEXT NOT NULL DEFAULT '',
+                        cr_reason TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         resolved_by TEXT NOT NULL DEFAULT '',
                         resolved_at TEXT NOT NULL DEFAULT '',
@@ -295,8 +323,25 @@ class Database:
                     );
                     CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status);
                     CREATE INDEX IF NOT EXISTS idx_reports_note ON reports(note_id);
-                    CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open_unique
-                        ON reports(note_id, reporter_user_id) WHERE status = 'open';
+                    DROP INDEX IF EXISTS idx_reports_open_unique;
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_active_unique
+                        ON reports(note_id, reporter_user_id) WHERE status IN ('open', 'cr_confirmed', 'cr_rejected');
+
+                    CREATE TABLE IF NOT EXISTS note_contests (
+                        id TEXT PRIMARY KEY,
+                        note_id TEXT NOT NULL,
+                        uploader_id TEXT NOT NULL,
+                        reason TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'open',
+                        created_at TEXT NOT NULL,
+                        reviewed_by TEXT NOT NULL DEFAULT '',
+                        reviewed_at TEXT NOT NULL DEFAULT '',
+                        review_note TEXT NOT NULL DEFAULT ''
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_note_contests_note ON note_contests(note_id);
+                    CREATE INDEX IF NOT EXISTS idx_note_contests_status ON note_contests(status);
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_note_contests_one_open
+                        ON note_contests(note_id) WHERE status = 'open';
 
                     CREATE TABLE IF NOT EXISTS audit_log (
                         id TEXT PRIMARY KEY,
@@ -409,6 +454,15 @@ class Database:
                     """
                 )
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)")
+                report_columns = {row["name"] for row in conn.execute("PRAGMA table_info(reports)").fetchall()}
+                if "cr_reviewed_by" not in report_columns:
+                    conn.execute("ALTER TABLE reports ADD COLUMN cr_reviewed_by TEXT NOT NULL DEFAULT ''")
+                if "cr_reviewed_at" not in report_columns:
+                    conn.execute("ALTER TABLE reports ADD COLUMN cr_reviewed_at TEXT NOT NULL DEFAULT ''")
+                if "cr_decision" not in report_columns:
+                    conn.execute("ALTER TABLE reports ADD COLUMN cr_decision TEXT NOT NULL DEFAULT ''")
+                if "cr_reason" not in report_columns:
+                    conn.execute("ALTER TABLE reports ADD COLUMN cr_reason TEXT NOT NULL DEFAULT ''")
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_notes_recommended ON notes(visibility, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)"
                 )
@@ -563,10 +617,28 @@ class Database:
             "reason": row["reason"],
             "details": row["details"],
             "status": row["status"],
+            "crReviewedBy": row["cr_reviewed_by"] if "cr_reviewed_by" in row.keys() else "",
+            "crReviewedAt": row["cr_reviewed_at"] if "cr_reviewed_at" in row.keys() else "",
+            "crDecision": row["cr_decision"] if "cr_decision" in row.keys() else "",
+            "crReason": row["cr_reason"] if "cr_reason" in row.keys() else "",
             "createdAt": row["created_at"],
             "resolvedBy": row["resolved_by"],
             "resolvedAt": row["resolved_at"],
             "resolutionNote": row["resolution_note"],
+        }
+
+    @staticmethod
+    def contest_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "noteId": row["note_id"],
+            "uploaderId": row["uploader_id"],
+            "reason": row["reason"],
+            "status": row["status"],
+            "createdAt": row["created_at"],
+            "reviewedBy": row["reviewed_by"],
+            "reviewedAt": row["reviewed_at"],
+            "reviewNote": row["review_note"],
         }
 
     @staticmethod
@@ -707,7 +779,7 @@ class Database:
             ).fetchone()
 
             open_reports_row = conn.execute(
-                "SELECT COUNT(*) AS cnt FROM reports WHERE status = 'open'"
+                "SELECT COUNT(*) AS cnt FROM reports WHERE status IN ('open', 'cr_confirmed', 'cr_rejected')"
             ).fetchone()
 
             daily_rows = conn.execute(

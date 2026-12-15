@@ -482,6 +482,26 @@ def faculty_assigned_subject_ids(user: dict) -> list[str] | None:
     return []
 
 
+def build_moderation_note_scope_sql(
+    user: dict,
+    *,
+    subject_col: str = "subject_id",
+    section_col: str = "contributor_section",
+) -> tuple[str, list[object]]:
+    """Return SQL WHERE clause + params restricting moderation queries by active role scope."""
+    role = str(user.get("role") or ROLE_STUDENT).lower()
+    if role == ROLE_SUPER_ADMIN:
+        return "1 = 1", []
+    if role == ROLE_CR:
+        sec = str(user.get("roleScopeValue") or "").strip().lower()
+        if user.get("roleScopeType") != "section" or not sec:
+            return "1 = 0", []
+        return f"LOWER({section_col}) = ?", [sec]
+    if role == ROLE_FACULTY:
+        return build_faculty_note_scope_sql(user, subject_col=subject_col, section_col=section_col)
+    return "1 = 0", []
+
+
 # Explicit action registries for clear policy inspection.
 _PUBLIC_VISIBLE_NOTE_ACTIONS = frozenset({"note:view", "note:download", "ai:analyze"})
 _OWNER_NOTE_ACTIONS = frozenset({"note:owner_edit", "note:owner_delete"})
@@ -495,6 +515,7 @@ _FACULTY_SCOPED_NOTE_ACTIONS = frozenset(
         "note:permanent_delete",
         "note:takedown",
         "note:view_hidden",
+        "contest:review",
     }
 )
 _SUPER_ADMIN_GLOBAL_ACTIONS = frozenset(
@@ -544,6 +565,13 @@ def can(user: dict | None, action: str, resource: dict | None = None) -> bool:
     # Owner self-service edits/removals on their own visible note
     if act in _OWNER_NOTE_ACTIONS:
         if not resource or resource.get("visibility", "visible") != "visible":
+            return False
+        owner_id = str(resource.get("contributorId") or resource.get("contributor_id") or "").strip()
+        return bool(owner_id) and owner_id == actor_id
+
+    # Owner contest on their own hidden/removed note (opens review item for faculty)
+    if act == "note:contest":
+        if not resource or resource.get("visibility") not in ("hidden", "removed"):
             return False
         owner_id = str(resource.get("contributorId") or resource.get("contributor_id") or "").strip()
         return bool(owner_id) and owner_id == actor_id

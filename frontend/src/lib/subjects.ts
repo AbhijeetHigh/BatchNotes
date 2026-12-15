@@ -77,7 +77,7 @@ export type ReportReason =
   | "spam"
   | "other";
 
-export type ReportStatus = "open" | "resolved" | "dismissed";
+export type ReportStatus = "open" | "cr_confirmed" | "cr_rejected" | "resolved" | "dismissed";
 
 export const REPORT_REASONS: Array<{
   value: ReportReason;
@@ -119,25 +119,62 @@ export interface NoteReport {
   reason: ReportReason | string;
   details: string;
   status: ReportStatus;
+  crReviewedBy?: string;
+  crReviewedAt?: string;
+  crDecision?: string;
+  crReason?: string;
   createdAt: string;
   resolvedBy: string;
   resolvedAt: string;
   resolutionNote: string;
 }
 
+export interface NoteContest {
+  id: string;
+  noteId: string;
+  uploaderId: string;
+  reason: string;
+  status: "open" | "resolved" | "dismissed";
+  createdAt: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  reviewNote: string;
+}
+
+export interface ModerationNotice {
+  noteId: string;
+  topic: string;
+  subjectCode: string;
+  moduleNumber: number;
+  kind: "under_review" | "moderated";
+  visibility: NoteVisibility;
+  reason: string;
+  updatedAt: string;
+  contest: NoteContest | null;
+  canContest: boolean;
+}
+
 export interface ModerationQueueCounts {
   openReports: number;
   flaggedNotes: number;
+  crConfirmedNotes?: number;
   hiddenNotes: number;
   removedNotes: number;
+  openContests?: number;
 }
 
 export interface ModerationQueueItem {
   note: NoteContribution;
   openReportCount: number;
   totalReportCount: number;
+  crConfirmedCount?: number;
+  crRejectedCount?: number;
+  crVerified?: boolean;
+  openContestCount?: number;
+  contests?: NoteContest[];
   reasons: string[];
   latestReportAt: string;
+  oldestActiveReportAt?: string;
   reports: NoteReport[];
 }
 

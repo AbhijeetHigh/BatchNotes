@@ -2,7 +2,11 @@
 
 import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Flag } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchAdminPdfPreviewUrl, fetchPdfPreviewUrl } from "@/lib/api";
+import {
+  fetchAdminPdfPreviewUrl,
+  fetchPdfPreviewUrl,
+  fetchScopedModerationPdfPreviewUrl,
+} from "@/lib/api";
 import type { NoteContribution } from "@/lib/subjects";
 import { formatFileSize } from "@/lib/utils";
 import { useAuth } from "@/components/AuthContext";
@@ -49,11 +53,18 @@ interface PdfPreviewModalProps {
   note: NoteContribution | null;
   onClose: () => void;
   adminPreview?: boolean;
+  previewMode?: "normal" | "admin" | "moderation";
   onReport?: (note: NoteContribution) => void;
 }
 
 /** Authenticated, canvas-based PDF viewer. It does not expose the browser's native PDF toolbar. */
-export function PdfPreviewModal({ note, onClose, adminPreview = false, onReport }: PdfPreviewModalProps) {
+export function PdfPreviewModal({
+  note,
+  onClose,
+  adminPreview = false,
+  previewMode,
+  onReport,
+}: PdfPreviewModalProps) {
   const { user } = useAuth();
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -79,7 +90,13 @@ export function PdfPreviewModal({ note, onClose, adminPreview = false, onReport 
     setLoading(true);
     setError("");
     setBlobUrl(null);
-    const loaderFn = adminPreview ? fetchAdminPdfPreviewUrl : fetchPdfPreviewUrl;
+    const effectiveMode = previewMode ?? (adminPreview ? "admin" : "normal");
+    const loaderFn =
+      effectiveMode === "admin"
+        ? fetchAdminPdfPreviewUrl
+        : effectiveMode === "moderation"
+          ? fetchScopedModerationPdfPreviewUrl
+          : fetchPdfPreviewUrl;
     loaderFn(note.id).then((res) => {
       if (!active) {
         if (res.ok) URL.revokeObjectURL(res.url);
@@ -102,7 +119,7 @@ export function PdfPreviewModal({ note, onClose, adminPreview = false, onReport 
       active = false;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [note]);
+  }, [note, adminPreview, previewMode]);
 
   useEffect(() => {
     if (!blobUrl) return;
@@ -196,7 +213,7 @@ export function PdfPreviewModal({ note, onClose, adminPreview = false, onReport 
             <p className="truncate text-xs text-fg-muted">{note.fileName} ({formatFileSize(note.fileSizeBytes)}) · {note.subjectCode} Module {note.moduleNumber}</p>
           </div>
           <div className="flex items-center gap-2">
-            {!adminPreview && onReport && (
+            {!adminPreview && previewMode !== "moderation" && onReport && (
               <button
                 type="button"
                 onClick={() => onReport(note)}

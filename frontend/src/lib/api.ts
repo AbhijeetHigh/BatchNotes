@@ -5,9 +5,11 @@ import {
   type AdminUserDetail,
   type AdminUserListItem,
   type AuditLogEntry,
+  type ModerationNotice,
   type ModerationQueueCounts,
   type ModerationQueueItem,
   type ModuleDocument,
+  type NoteContest,
   type NoteContribution,
   type NoteReport,
   type NoteSort,
@@ -808,6 +810,109 @@ export async function fetchAdminPdfPreviewUrl(
   const pdfBlob =
     res.blob.type === "application/pdf" ? res.blob : new Blob([res.blob], { type: "application/pdf" });
   return { ok: true, url: URL.createObjectURL(pdfBlob) };
+}
+
+export async function fetchMyModerationNotices() {
+  return apiRequest<{ notices: ModerationNotice[] }>("/notes/my-notices");
+}
+
+export async function contestModeratedNote(
+  noteId: string,
+  payload: { reason: string },
+) {
+  return apiRequest<{ contest: NoteContest }>(`/notes/${encodeURIComponent(noteId)}/contest`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchModerationSummary() {
+  return apiRequest<{
+    role: string;
+    badgeCount: number;
+    openReports: number;
+    crConfirmedCount: number;
+    openContests: number;
+  }>("/moderation/summary");
+}
+
+export async function fetchScopedModerationQueue(
+  view: "open" | "hidden" | "contests" | "all" = "open",
+) {
+  return apiRequest<{
+    view: string;
+    role: string;
+    counts: ModerationQueueCounts;
+    items: ModerationQueueItem[];
+  }>(`/moderation/queue?view=${encodeURIComponent(view)}`);
+}
+
+export async function fetchScopedModerationPdfPreviewUrl(
+  noteId: string,
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const res = await fetchAuthorizedBlob(`/moderation/notes/${encodeURIComponent(noteId)}/preview`);
+  if (!res.ok) return res;
+  const pdfBlob =
+    res.blob.type === "application/pdf" ? res.blob : new Blob([res.blob], { type: "application/pdf" });
+  return { ok: true, url: URL.createObjectURL(pdfBlob) };
+}
+
+export async function submitCrReportReview(
+  reportId: string,
+  payload: { action: "confirm" | "reject"; reason: string },
+) {
+  return apiRequest<{ report: NoteReport }>(
+    `/moderation/reports/${encodeURIComponent(reportId)}/cr-review`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function submitModerationDecision(
+  reportId: string,
+  payload: { action: "hide" | "remove" | "dismiss" | "resolve"; reason?: string },
+) {
+  const res = await apiRequest<{ report: NoteReport; note: NoteContribution }>(
+    `/moderation/reports/${encodeURIComponent(reportId)}/decision`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action: payload.action, reason: payload.reason ?? "" }),
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
+export async function moderateScopedNote(
+  noteId: string,
+  payload: { action: "hide" | "remove" | "restore"; reason: string },
+) {
+  const res = await apiRequest<{ note: NoteContribution }>(
+    `/moderation/notes/${encodeURIComponent(noteId)}/moderate`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
+export async function reviewNoteContest(
+  contestId: string,
+  payload: { action: "restore" | "dismiss"; reviewNote?: string },
+) {
+  const res = await apiRequest<{ contest: NoteContest; note: NoteContribution }>(
+    `/moderation/contests/${encodeURIComponent(contestId)}/review`,
+    {
+      method: "POST",
+      body: JSON.stringify({ action: payload.action, reviewNote: payload.reviewNote ?? "" }),
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
 }
 
 export async function fetchModerationQueue(view: "open" | "hidden" | "all" = "open") {

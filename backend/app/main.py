@@ -37,6 +37,7 @@ from .permissions import (
     RoleCache,
     authorize,
     build_faculty_note_scope_sql,
+    build_moderation_note_scope_sql,
     can,
     faculty_allowed_sections_for_subject,
     faculty_assigned_subject_ids,
@@ -82,11 +83,31 @@ class ModuleDocumentReviewBody(BaseModel):
 
 
 ALLOWED_REPORT_REASONS = ("copyright", "wrong/misleading", "inappropriate", "spam", "other")
+ACTIVE_REPORT_STATUSES = ("open", "cr_confirmed", "cr_rejected")
 
 
 class ReportNoteBody(BaseModel):
     reason: str = ""
     details: str = ""
+
+
+class CrReportReviewBody(BaseModel):
+    action: str = ""
+    reason: str = ""
+
+
+class ModerationDecisionBody(BaseModel):
+    action: str = ""
+    reason: str = ""
+
+
+class ContestNoteBody(BaseModel):
+    reason: str = ""
+
+
+class ContestReviewBody(BaseModel):
+    action: str = ""
+    reviewNote: str = ""
 
 
 class ModerateNoteBody(BaseModel):
@@ -709,6 +730,10 @@ def create_app(
                     "UPDATE notes SET helpful_count = (SELECT COUNT(*) FROM note_votes WHERE note_id = ?) WHERE id = ?",
                     (vrow["note_id"], vrow["note_id"]),
                 )
+            conn.execute(
+                "DELETE FROM note_contests WHERE uploader_id = ? OR note_id IN (SELECT id FROM notes WHERE contributor_id = ?)",
+                (uid, uid),
+            )
             conn.execute(
                 "DELETE FROM reports WHERE reporter_user_id = ? OR note_id IN (SELECT id FROM notes WHERE contributor_id = ?)",
                 (uid, uid),
@@ -1483,6 +1508,94 @@ def create_app(
 
         return {"ok": True, "note": _note_dict(row, include_extracted_text=True)}
 
+    @app.get("/api/v1/notes/my-notices")
+    async def get_my_moderation_notices(user: dict = Depends(require_confirmed_user)) -> dict:
+        """Private uploader notices: neutral while pending review; shows reason & contest action once hidden/removed."""
+        uid = user["id"]
+        with db.connect() as conn:
+            note_rows = conn.execute(
+                "SELECT * FROM notes WHERE contributor_id = ? ORDER BY updated_at DESC",
+                (uid,),
+            ).fetchall()
+            if not note_rows:
+                return {"ok": True, "notices": []}
+
+            note_ids = [r["id"] for r in note_rows]
+            placeholders = ", ".join("?" for _ in note_ids)
+            active_report_rows = conn.execute(
+                f"""
+                SELECT DISTINCT note_id
+                FROM reports
+                WHERE note_id IN ({placeholders})
+                  AND status IN ('open', 'cr_confirmed', 'cr_rejected')
+                """,
+                note_ids,
+            ).fetchall()
+            active_flagged_ids = {r["note_id"] for r in active_report_rows}
+
+            contest_rows = conn.execute(
+                f"""
+                SELECT * FROM note_contests
+                WHERE note_id IN ({placeholders})
+                ORDER BY created_at DESC
+                """,
+                note_ids,
+            ).fetchall()
+
+        latest_contest_by_note: dict[str, dict] = {}
+        for crow in contest_rows:
+            if crow["note_id"] not in latest_contest_by_note:
+                latest_contest_by_note[crow["note_id"]] = db.contest_row_to_dict(crow)
+
+        notices: list[dict] = []
+        for nrow in note_rows:
+            nid = nrow["id"]
+            vis = nrow["visibility"] or "visible"
+            latest_contest = latest_contest_by_note.get(nid)
+            if vis in ("hidden", "removed"):
+                contest_locked = bool(
+                    latest_contest
+                    and (
+                        latest_contest["status"] == "open"
+                        or (
+                            latest_contest["status"] == "dismissed"
+                            and latest_contest["createdAt"] >= (nrow["updated_at"] or "")
+                        )
+                    )
+                )
+                notices.append(
+                    {
+                        "noteId": nid,
+                        "topic": nrow["topic"],
+                        "subjectCode": nrow["subject_code"],
+                        "moduleNumber": nrow["module_number"],
+                        "kind": "moderated",
+                        "visibility": vis,
+                        "reason": nrow["hidden_reason"] or "Hidden during moderation review.",
+                        "updatedAt": nrow["updated_at"],
+                        "contest": latest_contest,
+                        "canContest": not contest_locked,
+                    }
+                )
+            elif nid in active_flagged_ids:
+                # Neutral private notice only: do not expose CR verification status, report counts, or reporters.
+                notices.append(
+                    {
+                        "noteId": nid,
+                        "topic": nrow["topic"],
+                        "subjectCode": nrow["subject_code"],
+                        "moduleNumber": nrow["module_number"],
+                        "kind": "under_review",
+                        "visibility": "visible",
+                        "reason": "This contribution is under moderation review. It remains visible until a reviewer decides.",
+                        "updatedAt": nrow["updated_at"],
+                        "contest": None,
+                        "canContest": False,
+                    }
+                )
+
+        return {"ok": True, "notices": notices}
+
     @app.get("/api/v1/notes/{note_id}")
     async def get_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
@@ -1671,10 +1784,72 @@ def create_app(
             raise HTTPException(status_code=502, detail="Cloud file storage is temporarily unavailable; the note was not deleted.")
 
         with db.connect() as conn:
+            conn.execute("DELETE FROM note_contests WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM note_votes WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM reports WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
         return {"ok": True, "deleted": True, "id": note_id}
+
+    @app.post("/api/v1/notes/{note_id}/contest", status_code=201)
+    async def contest_moderated_note(
+        note_id: str,
+        body: ContestNoteBody,
+        user: dict = Depends(require_confirmed_user),
+    ) -> dict:
+        reason = body.reason.strip()[:1000]
+        if len(reason) < 5:
+            raise HTTPException(
+                status_code=400,
+                detail="Please explain why this note should be restored (at least 5 characters).",
+            )
+        now = _now_iso()
+        contest_id = f"cnt_{secrets.token_hex(8)}"
+
+        with db.connect() as conn:
+            row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+            note_dict = _note_dict(row, include_extracted_text=False)
+            authorize(
+                user,
+                "note:contest",
+                note_dict,
+                detail="Only the original uploader can contest a hidden or removed contribution.",
+            )
+            latest_contest = conn.execute(
+                "SELECT id, status, created_at FROM note_contests WHERE note_id = ? ORDER BY created_at DESC LIMIT 1",
+                (note_id,),
+            ).fetchone()
+            if latest_contest:
+                if latest_contest["status"] == "open":
+                    raise HTTPException(
+                        status_code=409,
+                        detail="An open review contest already exists for this note.",
+                    )
+                if latest_contest["status"] == "dismissed" and latest_contest["created_at"] >= (row["updated_at"] or ""):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Your appeal for this moderation decision has already been reviewed.",
+                    )
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO note_contests (
+                        id, note_id, uploader_id, reason, status, created_at, reviewed_by, reviewed_at, review_note
+                    ) VALUES (?, ?, ?, ?, 'open', ?, '', '', '')
+                    """,
+                    (contest_id, note_id, user["id"], reason, now),
+                )
+            except Exception as exc:
+                err_text = str(exc).lower()
+                if "unique" in err_text or "constraint" in err_text:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="An open review contest already exists for this note.",
+                    ) from exc
+                raise
+            created = conn.execute("SELECT * FROM note_contests WHERE id = ?", (contest_id,)).fetchone()
+        return {"ok": True, "contest": db.contest_row_to_dict(created)}
 
     @app.post("/api/v1/notes/{note_id}/report", status_code=201)
     async def report_note(
@@ -1711,7 +1886,7 @@ def create_app(
             authorize(user, "report:submit", note_dict, detail="You cannot report your own contribution.")
 
             existing_open = conn.execute(
-                "SELECT id FROM reports WHERE note_id = ? AND reporter_user_id = ? AND status = 'open'",
+                "SELECT id FROM reports WHERE note_id = ? AND reporter_user_id = ? AND status IN ('open', 'cr_confirmed', 'cr_rejected')",
                 (note_id, user["id"]),
             ).fetchone()
             if existing_open:
@@ -1725,8 +1900,9 @@ def create_app(
                     """
                     INSERT INTO reports (
                         id, note_id, reporter_user_id, reason, details,
-                        status, created_at, resolved_by, resolved_at, resolution_note
-                    ) VALUES (?, ?, ?, ?, ?, 'open', ?, '', '', '')
+                        status, cr_reviewed_by, cr_reviewed_at, cr_decision, cr_reason,
+                        created_at, resolved_by, resolved_at, resolution_note
+                    ) VALUES (?, ?, ?, ?, ?, 'open', '', '', '', '', ?, '', '', '')
                     """,
                     (report_id, note_id, user["id"], reason, details, now),
                 )
@@ -1742,56 +1918,252 @@ def create_app(
             created = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
         return {"ok": True, "report": db.report_row_to_dict(created)}
 
-    @app.get("/api/v1/admin/moderation")
-    async def admin_moderation_queue(
-        view: str = Query(default="open"),
-        admin_user: dict = Depends(require_admin),
-    ) -> dict:
-        authorize(admin_user, "moderation:view_queue")
-        view_mode = view.strip().lower() or "open"
-        if view_mode not in ("open", "hidden", "all"):
-            raise HTTPException(status_code=400, detail="view must be one of: open, hidden, all.")
+    def _moderation_scope_sql(actor_user: dict, prefix: str = "") -> tuple[str, list[object]]:
+        p = f"{prefix}." if prefix else ""
+        scope_sql, scope_args = build_moderation_note_scope_sql(
+            actor_user,
+            subject_col=f"{p}subject_id",
+            section_col=f"{p}contributor_section",
+        )
+        return f"({scope_sql}) AND {p}contributor_id != ?", [*scope_args, actor_user["id"]]
+
+    def _compute_moderation_summary(actor_user: dict) -> dict:
+        authorize(actor_user, "moderation:view_queue")
+        role = str(actor_user.get("role") or "student").lower()
+        joined_scope_sql, note_scope_args = _moderation_scope_sql(actor_user, prefix="n")
+        actor_id = actor_user["id"]
+
+        with db.connect() as conn:
+            if role == "cr":
+                open_reports = int(
+                    conn.execute(
+                        f"""
+                        SELECT COUNT(*) AS cnt
+                        FROM reports r
+                        JOIN notes n ON n.id = r.note_id
+                        WHERE n.visibility = 'visible'
+                          AND r.status = 'open'
+                          AND r.reporter_user_id != ?
+                          AND ({joined_scope_sql})
+                        """,
+                        [actor_id, *note_scope_args],
+                    ).fetchone()["cnt"]
+                )
+                return {
+                    "ok": True,
+                    "role": role,
+                    "badgeCount": open_reports,
+                    "openReports": open_reports,
+                    "crConfirmedCount": 0,
+                    "openContests": 0,
+                }
+
+            active_reports = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(*) AS cnt
+                    FROM reports r
+                    JOIN notes n ON n.id = r.note_id
+                    WHERE r.status IN ('open', 'cr_confirmed', 'cr_rejected')
+                      AND r.reporter_user_id != ?
+                      AND ({joined_scope_sql})
+                    """,
+                    [actor_id, *note_scope_args],
+                ).fetchone()["cnt"]
+            )
+            cr_confirmed_count = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(*) AS cnt
+                    FROM reports r
+                    JOIN notes n ON n.id = r.note_id
+                    WHERE r.status = 'cr_confirmed'
+                      AND r.reporter_user_id != ?
+                      AND ({joined_scope_sql})
+                    """,
+                    [actor_id, *note_scope_args],
+                ).fetchone()["cnt"]
+            )
+            open_contests = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(*) AS cnt
+                    FROM note_contests c
+                    JOIN notes n ON n.id = c.note_id
+                    WHERE c.status = 'open'
+                      AND ({joined_scope_sql})
+                    """,
+                    note_scope_args,
+                ).fetchone()["cnt"]
+            )
+            return {
+                "ok": True,
+                "role": role,
+                "badgeCount": active_reports + open_contests,
+                "openReports": active_reports,
+                "crConfirmedCount": cr_confirmed_count,
+                "openContests": open_contests,
+            }
+
+    def _build_moderation_queue(actor_user: dict, view_mode: str) -> dict:
+        authorize(actor_user, "moderation:view_queue")
+        role = str(actor_user.get("role") or "student").lower()
+        clean_view = (view_mode or "open").strip().lower() or "open"
+        if clean_view not in ("open", "hidden", "contests", "all"):
+            raise HTTPException(status_code=400, detail="view must be one of: open, hidden, contests, all.")
+        if role == "cr" and clean_view != "open":
+            raise HTTPException(status_code=403, detail="Class representatives can only review active open reports in their section.")
+
+        actor_id = actor_user["id"]
+        note_scope_sql, note_scope_args = _moderation_scope_sql(actor_user)
+        joined_scope_sql, joined_scope_args = _moderation_scope_sql(actor_user, prefix="n")
 
         with db.connect() as conn:
             open_reports_count = int(
-                conn.execute("SELECT COUNT(*) AS cnt FROM reports WHERE status = 'open'").fetchone()["cnt"]
+                conn.execute(
+                    f"""
+                    SELECT COUNT(*) AS cnt
+                    FROM reports r
+                    JOIN notes n ON n.id = r.note_id
+                    WHERE r.status IN ('open', 'cr_confirmed', 'cr_rejected')
+                      AND r.reporter_user_id != ?
+                      AND ({joined_scope_sql})
+                      {"AND n.visibility = 'visible'" if role == "cr" else ""}
+                    """,
+                    [actor_id, *joined_scope_args],
+                ).fetchone()["cnt"]
             )
             flagged_notes_count = int(
-                conn.execute("SELECT COUNT(DISTINCT note_id) AS cnt FROM reports WHERE status = 'open'").fetchone()["cnt"]
+                conn.execute(
+                    f"""
+                    SELECT COUNT(DISTINCT r.note_id) AS cnt
+                    FROM reports r
+                    JOIN notes n ON n.id = r.note_id
+                    WHERE r.status IN ('open', 'cr_confirmed', 'cr_rejected')
+                      AND r.reporter_user_id != ?
+                      AND ({joined_scope_sql})
+                      {"AND n.visibility = 'visible'" if role == "cr" else ""}
+                    """,
+                    [actor_id, *joined_scope_args],
+                ).fetchone()["cnt"]
             )
-            hidden_notes_count = int(
-                conn.execute("SELECT COUNT(*) AS cnt FROM notes WHERE visibility = 'hidden'").fetchone()["cnt"]
-            )
-            removed_notes_count = int(
-                conn.execute("SELECT COUNT(*) AS cnt FROM notes WHERE visibility = 'removed'").fetchone()["cnt"]
+            cr_confirmed_notes_count = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(DISTINCT r.note_id) AS cnt
+                    FROM reports r
+                    JOIN notes n ON n.id = r.note_id
+                    WHERE r.status = 'cr_confirmed'
+                      AND r.reporter_user_id != ?
+                      AND ({joined_scope_sql})
+                      {"AND n.visibility = 'visible'" if role == "cr" else ""}
+                    """,
+                    [actor_id, *joined_scope_args],
+                ).fetchone()["cnt"]
             )
 
-            if view_mode == "open":
+            if role == "cr":
+                hidden_notes_count = 0
+                removed_notes_count = 0
+                open_contests_count = 0
+            else:
+                hidden_notes_count = int(
+                    conn.execute(
+                        f"SELECT COUNT(*) AS cnt FROM notes WHERE visibility = 'hidden' AND ({note_scope_sql})",
+                        note_scope_args,
+                    ).fetchone()["cnt"]
+                )
+                removed_notes_count = int(
+                    conn.execute(
+                        f"SELECT COUNT(*) AS cnt FROM notes WHERE visibility = 'removed' AND ({note_scope_sql})",
+                        note_scope_args,
+                    ).fetchone()["cnt"]
+                )
+                open_contests_count = int(
+                    conn.execute(
+                        f"""
+                        SELECT COUNT(*) AS cnt
+                        FROM note_contests c
+                        JOIN notes n ON n.id = c.note_id
+                        WHERE c.status = 'open' AND ({joined_scope_sql})
+                        """,
+                        joined_scope_args,
+                    ).fetchone()["cnt"]
+                )
+
+            if clean_view == "open":
+                if role == "cr":
+                    note_rows = conn.execute(
+                        f"""
+                        SELECT * FROM notes
+                        WHERE visibility = 'visible'
+                          AND ({note_scope_sql})
+                          AND EXISTS (
+                              SELECT 1 FROM reports r
+                              WHERE r.note_id = notes.id
+                                AND r.status IN ('open', 'cr_confirmed', 'cr_rejected')
+                                AND r.reporter_user_id != ?
+                          )
+                        ORDER BY updated_at DESC
+                        """,
+                        [*note_scope_args, actor_id],
+                    ).fetchall()
+                else:
+                    note_rows = conn.execute(
+                        f"""
+                        SELECT * FROM notes
+                        WHERE ({note_scope_sql})
+                          AND (
+                              EXISTS (
+                                  SELECT 1 FROM reports r
+                                  WHERE r.note_id = notes.id
+                                    AND r.status IN ('open', 'cr_confirmed', 'cr_rejected')
+                                    AND r.reporter_user_id != ?
+                              )
+                              OR EXISTS (
+                                  SELECT 1 FROM note_contests c
+                                  WHERE c.note_id = notes.id AND c.status = 'open'
+                              )
+                          )
+                        ORDER BY updated_at DESC
+                        """,
+                        [*note_scope_args, actor_id],
+                    ).fetchall()
+            elif clean_view == "hidden":
                 note_rows = conn.execute(
-                    """
-                    SELECT * FROM notes
-                    WHERE EXISTS (
-                        SELECT 1 FROM reports r WHERE r.note_id = notes.id AND r.status = 'open'
-                    )
-                    ORDER BY updated_at DESC
-                    """
+                    f"SELECT * FROM notes WHERE visibility IN ('hidden', 'removed') AND ({note_scope_sql}) ORDER BY updated_at DESC",
+                    note_scope_args,
                 ).fetchall()
-            elif view_mode == "hidden":
+            elif clean_view == "contests":
                 note_rows = conn.execute(
-                    "SELECT * FROM notes WHERE visibility IN ('hidden', 'removed') ORDER BY updated_at DESC"
+                    f"""
+                    SELECT * FROM notes
+                    WHERE ({note_scope_sql})
+                      AND EXISTS (
+                          SELECT 1 FROM note_contests c WHERE c.note_id = notes.id AND c.status = 'open'
+                      )
+                    ORDER BY updated_at DESC
+                    """,
+                    note_scope_args,
                 ).fetchall()
             else:
                 note_rows = conn.execute(
-                    """
+                    f"""
                     SELECT * FROM notes
-                    WHERE visibility != 'visible'
-                       OR EXISTS (SELECT 1 FROM reports r WHERE r.note_id = notes.id)
+                    WHERE ({note_scope_sql})
+                      AND (
+                          visibility != 'visible'
+                          OR EXISTS (SELECT 1 FROM reports r WHERE r.note_id = notes.id AND r.reporter_user_id != ?)
+                          OR EXISTS (SELECT 1 FROM note_contests c WHERE c.note_id = notes.id)
+                      )
                     ORDER BY updated_at DESC
-                    """
+                    """,
+                    [*note_scope_args, actor_id],
                 ).fetchall()
 
             note_ids = [r["id"] for r in note_rows]
             reports_by_note: dict[str, list[dict]] = defaultdict(list)
+            contests_by_note: dict[str, list[dict]] = defaultdict(list)
             if note_ids:
                 placeholders = ", ".join("?" for _ in note_ids)
                 report_rows = conn.execute(
@@ -1800,53 +2172,470 @@ def create_app(
                     FROM reports r
                     LEFT JOIN students s ON s.id = r.reporter_user_id
                     WHERE r.note_id IN ({placeholders})
-                    ORDER BY CASE WHEN r.status = 'open' THEN 0 ELSE 1 END, r.created_at DESC
+                      AND r.reporter_user_id != ?
+                    ORDER BY
+                        CASE r.status WHEN 'cr_confirmed' THEN 0 WHEN 'open' THEN 1 WHEN 'cr_rejected' THEN 2 ELSE 3 END,
+                        r.created_at ASC
                     """,
-                    note_ids,
+                    [*note_ids, actor_id],
                 ).fetchall()
                 for rep in report_rows:
                     item = db.report_row_to_dict(rep)
                     item["reporterStudentId"] = rep["reporter_student_id"] or ""
                     reports_by_note[rep["note_id"]].append(item)
 
+                if role != "cr":
+                    contest_rows = conn.execute(
+                        f"""
+                        SELECT * FROM note_contests
+                        WHERE note_id IN ({placeholders})
+                        ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END, created_at DESC
+                        """,
+                        note_ids,
+                    ).fetchall()
+                    for crow in contest_rows:
+                        contests_by_note[crow["note_id"]].append(db.contest_row_to_dict(crow))
+
         grouped_items: list[dict] = []
         for nrow in note_rows:
             note_dict = _note_dict(nrow, include_extracted_text=False)
             reps = reports_by_note.get(nrow["id"], [])
-            open_reps = [r for r in reps if r["status"] == "open"]
-            reason_source = open_reps if open_reps else reps
+            contests = contests_by_note.get(nrow["id"], []) if role != "cr" else []
+            active_reps = [r for r in reps if r["status"] in ACTIVE_REPORT_STATUSES]
+            cr_confirmed_reps = [r for r in active_reps if r["status"] == "cr_confirmed"]
+            cr_rejected_reps = [r for r in active_reps if r["status"] == "cr_rejected"]
+            open_contests = [c for c in contests if c["status"] == "open"]
+
+            reason_source = active_reps if active_reps else reps
             unique_reasons: list[str] = []
             for r in reason_source:
                 if r["reason"] not in unique_reasons:
                     unique_reasons.append(r["reason"])
-            latest_report_at = reps[0]["createdAt"] if reps else note_dict["updatedAt"]
+            latest_report_at = max((r["createdAt"] for r in reps), default=note_dict["updatedAt"])
+            oldest_active_at = min((r["createdAt"] for r in active_reps), default=note_dict["updatedAt"])
+
             grouped_items.append(
                 {
                     "note": note_dict,
-                    "openReportCount": len(open_reps),
+                    "openReportCount": len(active_reps),
                     "totalReportCount": len(reps),
+                    "crConfirmedCount": len(cr_confirmed_reps),
+                    "crRejectedCount": len(cr_rejected_reps),
+                    "crVerified": len(cr_confirmed_reps) > 0,
+                    "openContestCount": len(open_contests),
+                    "contests": contests,
                     "reasons": unique_reasons,
                     "latestReportAt": latest_report_at,
+                    "oldestActiveReportAt": oldest_active_at,
                     "reports": reps,
                 }
             )
 
+        # Faculty queue priority: CR-confirmed first, then highest report count, then oldest unresolved report age.
         grouped_items.sort(
-            key=lambda item: (item["openReportCount"], item["totalReportCount"], item["latestReportAt"]),
-            reverse=True,
+            key=lambda item: (
+                -int(item["crVerified"]),
+                -item["crConfirmedCount"],
+                -item["openReportCount"],
+                -item["openContestCount"],
+                -item["totalReportCount"],
+                item["oldestActiveReportAt"],
+            )
         )
 
         return {
             "ok": True,
-            "view": view_mode,
+            "view": clean_view,
+            "role": role,
             "counts": {
                 "openReports": open_reports_count,
                 "flaggedNotes": flagged_notes_count,
+                "crConfirmedNotes": cr_confirmed_notes_count,
                 "hiddenNotes": hidden_notes_count,
                 "removedNotes": removed_notes_count,
+                "openContests": open_contests_count,
             },
             "items": grouped_items,
         }
+
+    def _apply_note_moderation_action(
+        actor_user: dict,
+        claims: dict,
+        note_id: str,
+        body: ModerateNoteBody,
+    ) -> dict:
+        action = body.action.strip().lower()
+        if action not in ("hide", "remove", "restore"):
+            raise HTTPException(status_code=400, detail="action must be one of: hide, remove, restore.")
+        if action == "remove":
+            fresh, err_status, err_msg = is_fresh_auth(claims, cfg.admin_reauth_max_age_seconds)
+            if not fresh:
+                raise HTTPException(status_code=err_status, detail=err_msg)
+
+        reason = body.reason.strip()[:400]
+        if action in ("hide", "remove") and len(reason) < 3:
+            raise HTTPException(status_code=400, detail="Please enter a moderation reason (at least 3 characters).")
+
+        visibility = "hidden" if action == "hide" else ("removed" if action == "remove" else "visible")
+        stored_reason = reason if action in ("hide", "remove") else ""
+        audit_reason = reason if action in ("hide", "remove") else "Restored note visibility"
+        now = _now_iso()
+
+        with db.connect() as conn:
+            existing = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+            perm_action = "note:restore" if action == "restore" else "note:soft_delete"
+            authorize(
+                actor_user,
+                perm_action,
+                _note_dict(existing, include_extracted_text=False),
+                detail="You cannot moderate your own contribution or notes outside your scope.",
+            )
+            conn.execute(
+                "UPDATE notes SET visibility = ?, hidden_reason = ?, updated_at = ? WHERE id = ?",
+                (visibility, stored_reason, now, note_id),
+            )
+            if action == "restore":
+                conn.execute(
+                    """
+                    UPDATE note_contests
+                    SET status = 'resolved', reviewed_by = ?, reviewed_at = ?, review_note = ?
+                    WHERE note_id = ? AND status = 'open'
+                    """,
+                    (actor_user["id"], now, audit_reason[:200], note_id),
+                )
+            db.write_audit_log(
+                conn,
+                actor_user["id"],
+                f"note_{action}",
+                "note",
+                note_id,
+                actor_role=actor_user["role"],
+                scope=actor_user.get("roleScopeValue") or "global",
+                reason=audit_reason[:200],
+                created_at=now,
+            )
+            updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        return {"ok": True, "note": _note_dict(updated, include_extracted_text=False)}
+
+    @app.get("/api/v1/moderation/summary")
+    async def moderation_summary(user: dict = Depends(require_confirmed_user)) -> dict:
+        return _compute_moderation_summary(user)
+
+    @app.get("/api/v1/moderation/queue")
+    async def moderation_queue(
+        view: str = Query(default="open"),
+        user: dict = Depends(require_confirmed_user),
+    ) -> dict:
+        return _build_moderation_queue(user, view)
+
+    @app.get("/api/v1/moderation/notes/{note_id}/preview")
+    async def moderation_preview_note(
+        note_id: str,
+        user: dict = Depends(require_confirmed_user),
+    ) -> Response:
+        with db.connect() as conn:
+            row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Contribution not found.")
+        authorize(
+            user,
+            "note:view_hidden",
+            _note_dict(row, include_extracted_text=False),
+            detail="You cannot preview hidden or moderated notes outside your scope.",
+        )
+        if not row["storage_rel_path"]:
+            raise HTTPException(status_code=404, detail="No PDF file stored for this contribution.")
+        try:
+            pdf_bytes = read_note_pdf(cfg, row["storage_rel_path"])
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="PDF file is missing from storage.") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Could not read PDF file from storage.") from exc
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": download_filename_header(row["file_name"], inline=True),
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store, max-age=0",
+            },
+        )
+
+    @app.post("/api/v1/moderation/reports/{report_id}/cr-review")
+    async def moderation_cr_review_report(
+        report_id: str,
+        body: CrReportReviewBody,
+        user: dict = Depends(require_confirmed_user),
+    ) -> dict:
+        action = body.action.strip().lower()
+        if action not in ("confirm", "reject"):
+            raise HTTPException(status_code=400, detail="action must be one of: confirm, reject.")
+        reason = body.reason.strip()[:300]
+        if len(reason) < 3:
+            raise HTTPException(status_code=400, detail="A short verification reason is required (at least 3 characters).")
+
+        next_status = "cr_confirmed" if action == "confirm" else "cr_rejected"
+        now = _now_iso()
+
+        with db.connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT r.*, n.subject_id, n.contributor_section, n.contributor_id, n.visibility
+                FROM reports r
+                JOIN notes n ON n.id = r.note_id
+                WHERE r.id = ?
+                """,
+                (report_id,),
+            ).fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Report not found.")
+            authorize(
+                user,
+                f"report:{action}",
+                {
+                    "id": existing["id"],
+                    "noteId": existing["note_id"],
+                    "subjectId": existing["subject_id"],
+                    "contributorSection": existing["contributor_section"],
+                    "contributorId": existing["contributor_id"],
+                    "reporterUserId": existing["reporter_user_id"],
+                    "visibility": existing["visibility"],
+                },
+                detail="You cannot confirm or reject reports outside your scope or on your own note/report.",
+            )
+            if existing["status"] != "open":
+                raise HTTPException(status_code=400, detail="This report has already been reviewed or resolved.")
+
+            conn.execute(
+                """
+                UPDATE reports
+                SET status = ?, cr_reviewed_by = ?, cr_reviewed_at = ?, cr_decision = ?, cr_reason = ?
+                WHERE id = ?
+                """,
+                (next_status, user["id"], now, next_status, reason, report_id),
+            )
+            db.write_audit_log(
+                conn,
+                user["id"],
+                f"report_{next_status}",
+                "report",
+                report_id,
+                actor_role=user["role"],
+                scope=user.get("roleScopeValue") or user.get("roleScopeType") or "",
+                reason=f"note:{existing['note_id']} — {reason}"[:200],
+                created_at=now,
+            )
+            updated = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+        return {"ok": True, "report": db.report_row_to_dict(updated)}
+
+    @app.post("/api/v1/moderation/reports/{report_id}/decision")
+    async def moderation_faculty_decision(
+        report_id: str,
+        request: Request,
+        body: ModerationDecisionBody,
+    ) -> dict:
+        claims, user, _raw_token = _authenticate_request(request, auto_provision_teacher=True)
+        if needs_age_confirmation(user, cfg.min_age):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Confirm that you are {cfg.min_age} or older and have read the Privacy Policy before accessing BatchNotes.",
+            )
+
+        action = body.action.strip().lower()
+        if action not in ("hide", "remove", "dismiss", "resolve"):
+            raise HTTPException(status_code=400, detail="action must be one of: hide, remove, dismiss, resolve.")
+
+        reason = body.reason.strip()[:400]
+        if action in ("hide", "remove") and len(reason) < 3:
+            raise HTTPException(status_code=400, detail="Please enter a moderation reason (at least 3 characters).")
+        if action == "remove":
+            fresh, err_status, err_msg = is_fresh_auth(claims, cfg.admin_reauth_max_age_seconds)
+            if not fresh:
+                raise HTTPException(status_code=err_status, detail=err_msg)
+
+        now = _now_iso()
+        with db.connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT r.*, n.subject_id, n.contributor_section, n.contributor_id, n.visibility
+                FROM reports r
+                JOIN notes n ON n.id = r.note_id
+                WHERE r.id = ?
+                """,
+                (report_id,),
+            ).fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Report not found.")
+
+            resource = {
+                "id": existing["id"],
+                "noteId": existing["note_id"],
+                "subjectId": existing["subject_id"],
+                "contributorSection": existing["contributor_section"],
+                "contributorId": existing["contributor_id"],
+                "reporterUserId": existing["reporter_user_id"],
+                "visibility": existing["visibility"],
+            }
+            perm = "note:soft_delete" if action in ("hide", "remove") else f"report:{action}"
+            authorize(
+                user,
+                perm,
+                resource,
+                detail="You cannot decide reports or moderate notes outside your scope or on your own note/report.",
+            )
+
+            if action in ("hide", "remove"):
+                next_vis = "hidden" if action == "hide" else "removed"
+                conn.execute(
+                    "UPDATE notes SET visibility = ?, hidden_reason = ?, updated_at = ? WHERE id = ?",
+                    (next_vis, reason, now, existing["note_id"]),
+                )
+                conn.execute(
+                    """
+                    UPDATE reports
+                    SET status = 'resolved', resolved_by = ?, resolved_at = ?, resolution_note = ?
+                    WHERE note_id = ? AND status IN ('open', 'cr_confirmed', 'cr_rejected')
+                    """,
+                    (user["id"], now, reason, existing["note_id"]),
+                )
+                db.write_audit_log(
+                    conn,
+                    user["id"],
+                    f"report_decision_{action}",
+                    "note",
+                    existing["note_id"],
+                    actor_role=user["role"],
+                    scope=user.get("roleScopeValue") or user.get("roleScopeType") or "",
+                    reason=f"report:{report_id} — {reason}"[:200],
+                    created_at=now,
+                )
+            else:
+                next_rep_status = "dismissed" if action == "dismiss" else "resolved"
+                conn.execute(
+                    """
+                    UPDATE reports
+                    SET status = ?, resolved_by = ?, resolved_at = ?, resolution_note = ?
+                    WHERE id = ?
+                    """,
+                    (next_rep_status, user["id"], now, reason, report_id),
+                )
+                db.write_audit_log(
+                    conn,
+                    user["id"],
+                    f"report_{action}",
+                    "report",
+                    report_id,
+                    actor_role=user["role"],
+                    scope=user.get("roleScopeValue") or user.get("roleScopeType") or "",
+                    reason=f"note:{existing['note_id']} — {reason}"[:200],
+                    created_at=now,
+                )
+
+            updated_rep = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+            updated_note = conn.execute("SELECT * FROM notes WHERE id = ?", (existing["note_id"],)).fetchone()
+        return {
+            "ok": True,
+            "report": db.report_row_to_dict(updated_rep),
+            "note": _note_dict(updated_note, include_extracted_text=False),
+        }
+
+    @app.post("/api/v1/moderation/notes/{note_id}/moderate")
+    async def moderation_moderate_note(
+        note_id: str,
+        request: Request,
+        body: ModerateNoteBody,
+    ) -> dict:
+        claims, user, _raw_token = _authenticate_request(request, auto_provision_teacher=True)
+        if needs_age_confirmation(user, cfg.min_age):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Confirm that you are {cfg.min_age} or older and have read the Privacy Policy before accessing BatchNotes.",
+            )
+        return _apply_note_moderation_action(user, claims, note_id, body)
+
+    @app.post("/api/v1/moderation/contests/{contest_id}/review")
+    async def moderation_review_contest(
+        contest_id: str,
+        body: ContestReviewBody,
+        user: dict = Depends(require_confirmed_user),
+    ) -> dict:
+        action = body.action.strip().lower()
+        if action not in ("restore", "dismiss"):
+            raise HTTPException(status_code=400, detail="action must be one of: restore, dismiss.")
+        review_note = body.reviewNote.strip()[:400]
+        now = _now_iso()
+
+        with db.connect() as conn:
+            crow = conn.execute(
+                """
+                SELECT c.*, n.subject_id, n.contributor_section, n.contributor_id, n.visibility
+                FROM note_contests c
+                JOIN notes n ON n.id = c.note_id
+                WHERE c.id = ?
+                """,
+                (contest_id,),
+            ).fetchone()
+            if not crow:
+                raise HTTPException(status_code=404, detail="Contest item not found.")
+
+            resource = {
+                "id": crow["note_id"],
+                "noteId": crow["note_id"],
+                "subjectId": crow["subject_id"],
+                "contributorSection": crow["contributor_section"],
+                "contributorId": crow["contributor_id"],
+                "visibility": crow["visibility"],
+            }
+            authorize(
+                user,
+                "contest:review",
+                resource,
+                detail="You cannot review contests outside your scope or on your own note.",
+            )
+            if action == "restore":
+                conn.execute(
+                    "UPDATE notes SET visibility = 'visible', hidden_reason = '', updated_at = ? WHERE id = ?",
+                    (now, crow["note_id"]),
+                )
+                next_contest_status = "resolved"
+            else:
+                next_contest_status = "dismissed"
+
+            conn.execute(
+                """
+                UPDATE note_contests
+                SET status = ?, reviewed_by = ?, reviewed_at = ?, review_note = ?
+                WHERE id = ?
+                """,
+                (next_contest_status, user["id"], now, review_note, contest_id),
+            )
+            db.write_audit_log(
+                conn,
+                user["id"],
+                f"contest_{action}",
+                "note",
+                crow["note_id"],
+                actor_role=user["role"],
+                scope=user.get("roleScopeValue") or user.get("roleScopeType") or "",
+                reason=(review_note or f"Contest {next_contest_status}")[:200],
+                created_at=now,
+            )
+            updated_contest = conn.execute("SELECT * FROM note_contests WHERE id = ?", (contest_id,)).fetchone()
+            updated_note = conn.execute("SELECT * FROM notes WHERE id = ?", (crow["note_id"],)).fetchone()
+        return {
+            "ok": True,
+            "contest": db.contest_row_to_dict(updated_contest),
+            "note": _note_dict(updated_note, include_extracted_text=False),
+        }
+
+    @app.get("/api/v1/admin/moderation")
+    async def admin_moderation_queue(
+        view: str = Query(default="open"),
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        return _build_moderation_queue(admin_user, view)
 
     @app.get("/api/v1/admin/notes/{note_id}/preview")
     async def admin_preview_note(
@@ -1885,47 +2674,8 @@ def create_app(
         request: Request,
         body: ModerateNoteBody,
     ) -> dict:
-        action = body.action.strip().lower()
-        if action not in ("hide", "remove", "restore"):
-            raise HTTPException(status_code=400, detail="action must be one of: hide, remove, restore.")
-        admin_user = require_fresh_admin(request) if action == "remove" else require_admin(request)
-        reason = body.reason.strip()[:400]
-        if action in ("hide", "remove") and len(reason) < 3:
-            raise HTTPException(status_code=400, detail="Please enter a moderation reason (at least 3 characters).")
-
-        visibility = "hidden" if action == "hide" else ("removed" if action == "remove" else "visible")
-        stored_reason = reason if action in ("hide", "remove") else ""
-        audit_reason = reason if action in ("hide", "remove") else "Restored note visibility"
-        now = _now_iso()
-
-        with db.connect() as conn:
-            existing = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
-            if not existing:
-                raise HTTPException(status_code=404, detail="Contribution not found.")
-            perm_action = "note:restore" if action == "restore" else "note:soft_delete"
-            authorize(
-                admin_user,
-                perm_action,
-                _note_dict(existing, include_extracted_text=False),
-                detail="You cannot moderate your own contribution or notes outside your scope.",
-            )
-            conn.execute(
-                "UPDATE notes SET visibility = ?, hidden_reason = ?, updated_at = ? WHERE id = ?",
-                (visibility, stored_reason, now, note_id),
-            )
-            db.write_audit_log(
-                conn,
-                admin_user["id"],
-                f"note_{action}",
-                "note",
-                note_id,
-                actor_role=admin_user["role"],
-                scope="global",
-                reason=audit_reason[:200],
-                created_at=now,
-            )
-            updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
-        return {"ok": True, "note": _note_dict(updated, include_extracted_text=False)}
+        claims, admin_user, _raw_token = _require_admin_from_request(request)
+        return _apply_note_moderation_action(admin_user, claims, note_id, body)
 
     @app.patch("/api/v1/admin/notes/{note_id}/role-label")
     async def admin_correct_note_role_label(
@@ -2070,7 +2820,7 @@ def create_app(
                 """
                 UPDATE reports
                 SET status = 'resolved', resolved_by = ?, resolved_at = ?, resolution_note = ?
-                WHERE note_id = ? AND status = 'open'
+                WHERE note_id = ? AND status IN ('open', 'cr_confirmed', 'cr_rejected')
                 """,
                 (admin_user["id"], now, f"Copyright takedown applied: {reason[:160]}", note_id),
             )
@@ -2137,6 +2887,7 @@ def create_app(
 
         now = _now_iso()
         with db.connect() as conn:
+            conn.execute("DELETE FROM note_contests WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM note_votes WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM reports WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))

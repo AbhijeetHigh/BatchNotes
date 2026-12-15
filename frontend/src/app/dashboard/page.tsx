@@ -4,6 +4,7 @@ import { ArrowRight, BookOpen, CheckCircle2, FileText, Layers, Upload } from "lu
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { MyModerationNotices } from "@/components/MyModerationNotices";
 import { RoleBadge } from "@/components/RoleBadge";
 import { TeacherDashboard } from "@/components/TeacherDashboard";
 import { useAuth } from "@/components/AuthContext";
@@ -118,6 +119,8 @@ export default function DashboardPage() {
           />
         </section>
 
+        <MyModerationNotices />
+
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -145,6 +148,8 @@ export default function DashboardPage() {
             </div>
           )}
         </section>
+
+        <MyModerationNotices />
 
         <section className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">

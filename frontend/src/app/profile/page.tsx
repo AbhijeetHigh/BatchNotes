@@ -10,6 +10,7 @@ import { useAuth } from "@/components/AuthContext";
 import { DeleteAccountModal } from "@/components/DeleteAccountModal";
 import EqualizerLoader from "@/components/EqualizerLoader";
 import { FormErrorSummary, type FormErrorItem } from "@/components/FormErrorSummary";
+import { MyModerationNotices } from "@/components/MyModerationNotices";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
 import { AnimatedHeadline } from "@/components/TypeMotion";
@@ -269,6 +270,8 @@ export default function ProfilePage() {
             )}
           </section>
         </div>
+
+        <MyModerationNotices />
 
         <section
           aria-labelledby="danger-zone-heading"

@@ -478,6 +478,11 @@ export default function AdminModerationPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {item.crVerified && (
+                      <span className="rounded-full border border-teal/35 bg-teal-soft px-2.5 py-0.5 text-[11px] font-bold text-teal">
+                        CR-verified report
+                      </span>
+                    )}
                     <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-bold text-warning">
                       {item.openReportCount} open / {item.totalReportCount} total
                     </span>
@@ -973,6 +978,11 @@ function FragmentRow({
 
         <td className="px-4 py-3.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
+            {item.crVerified && (
+              <span className="rounded-full border border-teal/35 bg-teal-soft px-2 py-0.5 text-[11px] font-bold text-teal">
+                CR-verified report
+              </span>
+            )}
             <span className="rounded-full bg-warning-soft px-2 py-0.5 font-bold text-warning">
               {item.openReportCount} open / {item.totalReportCount} total
             </span>
@@ -1116,9 +1126,13 @@ function ReportList({
                   "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
                   rep.status === "open"
                     ? "bg-warning-soft text-warning"
-                    : rep.status === "resolved"
-                      ? "bg-success-soft text-success"
-                      : "bg-sunken text-fg-muted",
+                    : rep.status === "cr_confirmed"
+                      ? "bg-teal-soft text-teal"
+                      : rep.status === "cr_rejected"
+                        ? "bg-sunken text-fg-muted"
+                        : rep.status === "resolved"
+                          ? "bg-success-soft text-success"
+                          : "bg-sunken text-fg-muted",
                 )}
               >
                 {rep.status}
@@ -1129,13 +1143,18 @@ function ReportList({
               </span>
             </div>
             {rep.details && <p className="text-fg-muted">{rep.details}</p>}
+            {rep.crReason && (
+              <p className="text-[11px] text-fg-subtle">
+                <strong>CR Review ({rep.status}):</strong> {rep.crReason}
+              </p>
+            )}
             {rep.resolutionNote && (
               <p className="text-[11px] text-fg-subtle">
                 <strong>Resolution:</strong> {rep.resolutionNote}
               </p>
             )}
           </div>
-          {rep.status === "open" && (
+          {(rep.status === "open" || rep.status === "cr_confirmed" || rep.status === "cr_rejected") && (
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
