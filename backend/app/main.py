@@ -283,7 +283,7 @@ def create_app(
                     status_code=403,
                     detail="Your BatchNotes account has been suspended. Contact batchnotes maintainers if you believe this is an error.",
                 )
-            account = db.student_row_to_dict(row)
+            account = db.student_row_to_dict(row, min_age=cfg.min_age)
             account["role"] = role
             if role == "teacher":
                 account["profileCompleted"] = True
@@ -302,7 +302,9 @@ def create_app(
             "studentId": "",
             "section": "",
             "profileCompleted": role == "teacher",
+            "ageConfirmedMin": 0,
             "ageConfirmed": False,
+            "minAge": cfg.min_age,
             "ageConfirmedAt": "",
             "policyVersionAccepted": "",
             "createdAt": "",
@@ -313,10 +315,10 @@ def create_app(
         return _authenticate_request(request, auto_provision_teacher=True)[1]
 
     def require_confirmed_user(user: dict = Depends(require_user)) -> dict:
-        if needs_age_confirmation(user):
+        if needs_age_confirmation(user, cfg.min_age):
             raise HTTPException(
                 status_code=403,
-                detail="Confirm that you are 18 or older and have read the Privacy Policy before accessing BatchNotes.",
+                detail=f"Confirm that you are {cfg.min_age} or older and have read the Privacy Policy before accessing BatchNotes.",
             )
         return user
 
@@ -428,7 +430,8 @@ def create_app(
             "ok": True,
             "user": user,
             "needsProfileCompletion": needs_profile_completion(user),
-            "needsAgeConfirmation": needs_age_confirmation(user),
+            "needsAgeConfirmation": needs_age_confirmation(user, cfg.min_age),
+            "minAge": cfg.min_age,
             "policyVersion": cfg.policy_version,
         }
 
@@ -483,17 +486,21 @@ def create_app(
         if not body.ageConfirmed:
             raise HTTPException(
                 status_code=400,
-                detail="You must confirm that you are 18 or older and have read the Privacy Policy.",
+                detail=f"You must confirm that you are {cfg.min_age} or older and have read the Privacy Policy.",
             )
         now = _now_iso()
         uid = user["id"]
         with db.connect() as conn:
             existing = conn.execute(
-                "SELECT created_at, age_confirmed, age_confirmed_at, policy_version_accepted FROM students WHERE id = ?",
+                "SELECT created_at, age_confirmed_min, age_confirmed_at, policy_version_accepted FROM students WHERE id = ?",
                 (uid,),
             ).fetchone()
             if existing:
-                already_confirmed = bool(existing["age_confirmed"]) and bool(existing["age_confirmed_at"])
+                already_confirmed = (
+                    int(existing["age_confirmed_min"] or 0) >= cfg.min_age
+                    and bool(existing["age_confirmed_at"])
+                )
+                next_min = int(existing["age_confirmed_min"] or 0) if already_confirmed else cfg.min_age
                 next_at = existing["age_confirmed_at"] if already_confirmed else now
                 next_version = (
                     existing["policy_version_accepted"]
@@ -504,21 +511,22 @@ def create_app(
                     """
                     UPDATE students
                     SET age_confirmed = TRUE,
+                        age_confirmed_min = ?,
                         age_confirmed_at = ?,
                         policy_version_accepted = ?,
                         updated_at = ?
                     WHERE id = ?
                     """,
-                    (next_at, next_version, now, uid),
+                    (next_min, next_at, next_version, now, uid),
                 )
             else:
                 conn.execute(
                     """
                     INSERT INTO students (
                         id, provider, full_name, email, role, student_id, section,
-                        profile_completed, age_confirmed, age_confirmed_at, policy_version_accepted,
+                        profile_completed, age_confirmed, age_confirmed_min, age_confirmed_at, policy_version_accepted,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, '', '', ?, TRUE, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, '', '', ?, TRUE, ?, ?, ?, ?, ?)
                     """,
                     (
                         uid,
@@ -527,6 +535,7 @@ def create_app(
                         user["email"],
                         user["role"],
                         user["role"] == "teacher",
+                        cfg.min_age,
                         now,
                         cfg.policy_version,
                         now,
@@ -534,12 +543,13 @@ def create_app(
                     ),
                 )
             row = conn.execute("SELECT * FROM students WHERE id = ?", (uid,)).fetchone()
-        updated = db.student_row_to_dict(row)
+        updated = db.student_row_to_dict(row, min_age=cfg.min_age)
         return {
             "ok": True,
             "user": updated,
             "needsProfileCompletion": needs_profile_completion(updated),
-            "needsAgeConfirmation": needs_age_confirmation(updated),
+            "needsAgeConfirmation": needs_age_confirmation(updated, cfg.min_age),
+            "minAge": cfg.min_age,
         }
 
     @app.put("/api/v1/auth/me")
@@ -566,21 +576,22 @@ def create_app(
         try:
             with db.connect() as conn:
                 existing = conn.execute(
-                    "SELECT created_at, age_confirmed, age_confirmed_at, policy_version_accepted FROM students WHERE id = ?",
+                    "SELECT created_at, age_confirmed_min, age_confirmed_at, policy_version_accepted FROM students WHERE id = ?",
                     (user["id"],),
                 ).fetchone()
-                already_confirmed = bool(existing and existing["age_confirmed"])
+                already_confirmed = bool(
+                    existing
+                    and int(existing["age_confirmed_min"] or 0) >= cfg.min_age
+                    and existing["age_confirmed_at"]
+                )
                 if not already_confirmed and not body.ageConfirmed:
                     raise HTTPException(
                         status_code=403,
-                        detail="Please confirm that you are 18 or older and have read the Privacy Policy.",
+                        detail=f"Please confirm that you are {cfg.min_age} or older and have read the Privacy Policy.",
                     )
                 created_at = existing["created_at"] if existing else now
-                confirmed_at = (
-                    existing["age_confirmed_at"]
-                    if already_confirmed and existing["age_confirmed_at"]
-                    else now
-                )
+                confirmed_min = int(existing["age_confirmed_min"] or 0) if already_confirmed else cfg.min_age
+                confirmed_at = existing["age_confirmed_at"] if already_confirmed else now
                 accepted_version = (
                     existing["policy_version_accepted"]
                     if already_confirmed and existing["policy_version_accepted"]
@@ -590,10 +601,10 @@ def create_app(
                     """
                     INSERT INTO students (
                         id, provider, full_name, email, role, student_id, section,
-                        profile_completed, age_confirmed, age_confirmed_at, policy_version_accepted,
+                        profile_completed, age_confirmed, age_confirmed_min, age_confirmed_at, policy_version_accepted,
                         created_at, updated_at
                     )
-                    VALUES (?, ?, ?, ?, 'student', ?, ?, TRUE, TRUE, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, 'student', ?, ?, TRUE, TRUE, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         full_name = excluded.full_name,
                         email = CASE WHEN excluded.email != '' THEN excluded.email ELSE students.email END,
@@ -601,8 +612,9 @@ def create_app(
                         section = excluded.section,
                         profile_completed = TRUE,
                         age_confirmed = TRUE,
-                        age_confirmed_at = CASE WHEN students.age_confirmed_at != '' THEN students.age_confirmed_at ELSE excluded.age_confirmed_at END,
-                        policy_version_accepted = CASE WHEN students.policy_version_accepted != '' THEN students.policy_version_accepted ELSE excluded.policy_version_accepted END,
+                        age_confirmed_min = excluded.age_confirmed_min,
+                        age_confirmed_at = excluded.age_confirmed_at,
+                        policy_version_accepted = excluded.policy_version_accepted,
                         updated_at = excluded.updated_at
                     """,
                     (
@@ -612,6 +624,7 @@ def create_app(
                         user["email"],
                         clean_id,
                         clean_section,
+                        confirmed_min,
                         confirmed_at,
                         accepted_version,
                         created_at,
@@ -622,12 +635,13 @@ def create_app(
         except db.integrity_error:
             raise HTTPException(status_code=409, detail="This Student ID is already registered to another student.")
 
-        updated = db.student_row_to_dict(row)
+        updated = db.student_row_to_dict(row, min_age=cfg.min_age)
         return {
             "ok": True,
             "user": updated,
             "needsProfileCompletion": False,
             "needsAgeConfirmation": False,
+            "minAge": cfg.min_age,
         }
 
     async def _execute_account_deletion(
@@ -895,7 +909,7 @@ def create_app(
 
         return {
             "ok": True,
-            "user": db.student_row_to_dict(user_row),
+            "user": db.student_row_to_dict(user_row, min_age=cfg.min_age),
             "notes": [db.note_row_to_dict(r, include_extracted_text=False) for r in note_rows],
         }
 
@@ -961,7 +975,7 @@ def create_app(
             )
             updated = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
 
-        return {"ok": True, "user": db.student_row_to_dict(updated)}
+        return {"ok": True, "user": db.student_row_to_dict(updated, min_age=cfg.min_age)}
 
     @app.delete("/api/v1/admin/users/{user_id}")
     async def admin_delete_user(
@@ -1449,7 +1463,7 @@ def create_app(
                 placeholders = ", ".join("?" for _ in note_ids)
                 report_rows = conn.execute(
                     f"""
-                    SELECT r.*, s.full_name AS reporter_name, s.student_id AS reporter_student_id
+                    SELECT r.*, s.student_id AS reporter_student_id
                     FROM reports r
                     LEFT JOIN students s ON s.id = r.reporter_user_id
                     WHERE r.note_id IN ({placeholders})
@@ -1459,7 +1473,6 @@ def create_app(
                 ).fetchall()
                 for rep in report_rows:
                     item = db.report_row_to_dict(rep)
-                    item["reporterName"] = rep["reporter_name"] or ""
                     item["reporterStudentId"] = rep["reporter_student_id"] or ""
                     reports_by_note[rep["note_id"]].append(item)
 

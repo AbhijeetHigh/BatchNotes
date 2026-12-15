@@ -227,8 +227,9 @@ function AiDeskContent() {
                       </div>
                       <h3 className="font-display text-xl font-bold text-fg">{selectedNote.topic}</h3>
                       <p className="mt-0.5 text-xs text-fg-subtle">
-                        Uploaded by {selectedNote.contributorName} ({selectedNote.contributorStudentId}),{" "}
-                        {formatDate(selectedNote.createdAt)}
+                        Uploaded by{" "}
+                        <span className="font-mono">{selectedNote.contributorStudentId || selectedNote.contributorSection}</span>{" "}
+                        ({selectedNote.contributorSection}), {formatDate(selectedNote.createdAt)}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">

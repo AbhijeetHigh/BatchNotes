@@ -1,3 +1,5 @@
+import { MIN_AGE, formatMinimumAgeLabel } from "@/lib/agePolicy";
+
 export interface PolicySection {
   id: string;
   title: string;
@@ -14,7 +16,7 @@ export interface PolicyPlaceholder {
 export const PRIVACY_POLICY_META = {
   lastUpdated: "2026-12-15",
   draftNotice:
-    "Draft Disclosure Notice: This privacy policy was drafted to match the BatchNotes codebase at the time of writing. Self-declaration via an 18+ confirmation checkbox is not verifiable parental consent. This document is technical disclosure copy awaiting legal review — it is not legal advice.",
+    `Draft Disclosure Notice: This privacy policy was drafted to match the BatchNotes codebase at the time of writing. Self-declaration via a ${formatMinimumAgeLabel()} confirmation checkbox is not verifiable parental consent, and this draft does not claim compliance with India's DPDP Act children's provisions (TODO_LEGAL_REVIEW).`,
   operatorName: "Samriddha Majumder, Ashmit Samanta",
   address: "Techno International New Town",
   contactEmails: ["majumder.kol54@gmail.com", "ashmitsamanta2007@gmail.com"] as const,
@@ -26,14 +28,14 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     id: "data-we-collect",
     title: "1. What Data We Collect",
     paragraphs: [
-      "BatchNotes collects only the information needed to authenticate verified college users, verify 18+ eligibility without collecting date of birth, organize uploaded study PDFs by syllabus module, and power optional study verification and synthesis.",
-      "Based on the application codebase, BatchNotes does not run third-party analytics SDKs, advertising trackers, or cross-site tracking cookies, and does not perform behavioural profiling.",
+      `BatchNotes collects only the information needed to authenticate verified college users, check ${formatMinimumAgeLabel()} eligibility without collecting date of birth, organize uploaded study PDFs by syllabus module, and power optional study verification and synthesis.`,
+      "Based on the application codebase, BatchNotes runs zero third-party analytics SDKs, zero advertising trackers, and zero cross-site tracking cookies, and performs no behavioural profiling or targeted advertising regardless of user age.",
     ],
     bullets: [
       {
         label: "Google Identity, Profile & Consent Data",
         detail:
-          "Firebase user ID (UID), verified college Google email address (@tint.edu.in for students or @tict.edu.in for faculty), email verification status, Google display name, authentication provider, derived account role (student or teacher), normalized uppercase Student ID, academic section (CSE 1–5 and supported engineering programmes), onboarding status, 18+ confirmation flag (age_confirmed), confirmation timestamp (age_confirmed_at), accepted privacy policy version (policy_version_accepted), and account timestamps. We do not collect your date of birth.",
+          `Firebase user ID (UID), verified college Google email address (@tint.edu.in for students or @tict.edu.in for faculty), email verification status, Google display name, authentication provider, derived account role (student or teacher), normalized uppercase Student ID, academic section (CSE 1–5 and supported engineering programmes), onboarding status, confirmed minimum-age integer (age_confirmed_min >= ${MIN_AGE}), confirmation timestamp (age_confirmed_at), accepted privacy policy version (policy_version_accepted), and account timestamps. We do not collect your date of birth.`,
       },
       {
         label: "Contributed Study Notes & PDF Files",
@@ -65,19 +67,19 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     ],
     bullets: [
       {
-        label: "Campus & 18+ Access Control",
+        label: `Campus & ${formatMinimumAgeLabel()} Access Control`,
         detail:
-          "Verifying Google ID tokens and college email domains limits access to authorized campus users, while recording age_confirmed and policy_version_accepted enforces our 18+ rule without requesting or storing birthdates.",
+          `Verifying Google ID tokens and college email domains limits access to authorized campus users, while recording age_confirmed_min (>= ${MIN_AGE}) and policy_version_accepted enforces our minimum-age rule without requesting or storing birthdates.`,
       },
       {
-        label: "Uniqueness & Attribution",
+        label: "Uniqueness & Minor-Safe Attribution",
         detail:
-          "Student IDs are normalized and checked for uniqueness across accounts so every uploaded note is accurately credited and duplicate registrations are prevented.",
+          "Student IDs are normalized and checked for uniqueness across accounts. Shared note views and moderation queues display only academic identifiers (Student ID / section) rather than publicly displaying full legal names or email addresses.",
       },
       {
         label: "Protected View-Only Previewing",
         detail:
-          "When previewing PDFs on the built-in canvas viewer, your Student ID or registered email is rendered as a visual watermark overlay.",
+          "When previewing PDFs on the built-in canvas viewer, your Student ID (or a generic viewer label if unset) is rendered as a visual watermark overlay; email addresses are never shown on watermarks.",
       },
       {
         label: "Ownership & Account Controls",
@@ -126,7 +128,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Allowlisted Platform Operators (ADMIN_UIDS / ADMIN_EMAILS)",
         detail:
-          "Designated administrators verified via Firebase ID tokens and a server-side UID/email allowlist may inspect reported notes, view user details on an audited basis, apply moderation/takedown or suspension actions, and view aggregate usage analytics and non-PII audit logs.",
+          "Designated administrators verified via Firebase ID tokens and a server-side UID/email allowlist may inspect reported notes (without public full-name or email display on moderation queues), view user details on an audited basis, apply moderation/takedown or suspension actions, and view server-computed aggregate totals (/api/v1/admin/stats: total users, note counts, storage MB, 30-day upload counts) without individual tracking or behavioural profiling.",
       },
       {
         label: "Render (Backend API Hosting)",
@@ -191,7 +193,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     id: "retention",
     title: "6. Data Retention, Backups & Non-Recallable Data",
     paragraphs: [
-      "We retain your profile, 18+ consent record, uploaded notes, PDFs, and linked AI review data for as long as your BatchNotes account remains active, or until you delete individual contributions or your entire account.",
+      `We retain your profile, minimum-age (${formatMinimumAgeLabel()}) consent record, uploaded notes, PDFs, and linked AI review data for as long as your BatchNotes account remains active, or until you delete individual contributions or your entire account.`,
       "When you delete your account (either self-service or via admin deletion using the same pipeline), your profile record, uploaded note rows (including AI review JSON), uploaded PDFs in object storage/disk, faculty assignment rows, moderation reports you filed or reports targeting your deleted notes, and Firebase Auth login are removed. If object-storage deletion temporarily fails, a transient cleanup record (storage_cleanup_jobs) retains only the user UID and storage path until the retry finishes, and the account is not marked deleted until stored files are deleted.",
     ],
     bullets: [
@@ -242,25 +244,29 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Deletion",
         detail:
-          "Delete individual notes anytime via Notes Library / Contribute, or permanently delete your entire account in My Profile → Danger zone → Delete my account (requires typing DELETE and fresh re-authentication). If you decline our 18+ confirmation gate or cannot sign in, you can still delete your account in-app or email majumder.kol54@gmail.com / ashmitsamanta2007@gmail.com (see /account-deletion).",
+          `Delete individual notes anytime via Notes Library / Contribute, or permanently delete your entire account in My Profile → Danger zone → Delete my account (requires typing DELETE and fresh re-authentication). If you decline our ${formatMinimumAgeLabel()} confirmation gate or cannot sign in, you can still delete your account in-app or email majumder.kol54@gmail.com / ashmitsamanta2007@gmail.com (see /account-deletion).`,
       },
     ],
   },
   {
     id: "children-age",
-    title: "8. Minimum Age (18+ Only) & Reporting Under-18 Accounts",
+    title: `8. Minimum Age (${formatMinimumAgeLabel()}), Underage Protections & Legal Review`,
     paragraphs: [
-      "BatchNotes is strictly for individuals aged 18 years or older. The service is not directed at anyone under 18, and we do not knowingly collect or process personal data from individuals under 18.",
-      "During signup, onboarding, and one-time confirmation for existing accounts, users must explicitly check an unchecked confirmation box stating they are 18 or older and have read this Privacy Policy. We do not collect dates of birth. Protected workspace endpoints remain blocked server-side until age_confirmed is true.",
-      "If we discover or are notified that an account belongs to someone under 18, we will promptly delete the account, uploaded PDFs, notes, and associated profile records. Note that self-declaration via checkbox is not verifiable parental consent.",
+      `BatchNotes is restricted to users aged ${MIN_AGE} or older (${formatMinimumAgeLabel()}). The service is not directed at anyone under ${MIN_AGE}, and we do not knowingly collect or process personal data from individuals under ${MIN_AGE}.`,
+      `During signup, onboarding, and confirmation prompts (including existing users or whenever the required minimum age increases), users must explicitly check an unchecked box confirming they are ${MIN_AGE} or older and have read this Privacy Policy. We do not collect dates of birth. Protected backend routes block note access and uploads until age_confirmed_min is at least ${MIN_AGE}.`,
+      `If we discover or are notified that an account belongs to someone under ${MIN_AGE}, we will promptly delete the account, uploaded PDFs, reports, and profile records.`,
+      `Important DPDP Act Notice: Self-declaration via checkbox is not verifiable parental consent. Under India's Digital Personal Data Protection (DPDP) Act, all individuals under the statutory adult age threshold (including users aged ${MIN_AGE} who are below majority age, with the Act's children's consent rules scheduled to take effect on 13 May 2027) remain legally classified as children. BatchNotes makes no claim of compliance with the DPDP Act's children's provisions and has not obtained verifiable parental consent; a mandatory review deadline of 1 April 2027 is set to raise the threshold or adopt verifiable parental consent.`,
+      "Minor Protections Applied Regardless of Age: BatchNotes includes no third-party tracking SDKs, no behavioural profiling, and no targeted advertisements. Shared note displays and moderation workflows treat user-generated content as potentially contributed by minors and do not publicly display full names or email addresses.",
     ],
     bullets: [
       {
-        label: "How to Report an Under-18 Account",
+        label: `How to Report an Account Under Age ${MIN_AGE}`,
         detail:
-          "Parents, guardians, faculty, or students who believe someone under 18 created a BatchNotes account should contact majumder.kol54@gmail.com or ashmitsamanta2007@gmail.com with the subject 'Report Under-18 Account — BatchNotes' and any identifying account details (such as the college email or Student ID) for prompt deletion.",
+          `Parents, guardians, faculty, or students who believe someone under ${MIN_AGE} created a BatchNotes account should contact majumder.kol54@gmail.com or ashmitsamanta2007@gmail.com with the subject 'Report Underage Account — BatchNotes' and identifying account details (such as the college email or Student ID) for prompt deletion.`,
       },
     ],
+    note:
+      `TODO_LEGAL_REVIEW: Legal counsel must review self-declared ${formatMinimumAgeLabel()} access against India's DPDP Act (children's consent rules take effect 13 May 2027) before the 1 April 2027 decision deadline. See docs/AGE_POLICY_DECISION.md.`,
   },
   {
     id: "security",
@@ -272,7 +278,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Cryptographic Token & Domain Verification",
         detail:
-          "Protected backend routes verify Firebase RS256 ID tokens against Google's X.509 certificates, enforce Google provider verification, restrict access strictly to verified @tint.edu.in and @tict.edu.in accounts, and require age_confirmed before returning or modifying notes.",
+          `Protected backend routes verify Firebase RS256 ID tokens against Google's X.509 certificates, enforce Google provider verification, restrict access strictly to verified @tint.edu.in, @tict.edu.in, or allowlisted admin Google accounts, and require age_confirmed_min >= ${MIN_AGE} before returning or modifying notes.`,
       },
       {
         label: "Ownership & Deletion Protections",
@@ -302,7 +308,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     id: "contact",
     title: "11. Contact Information",
     paragraphs: [
-      "For privacy questions, data access/correction help, under-18 account reports, or email-based account deletion requests, contact the BatchNotes maintainers:",
+      `For privacy questions, data access/correction help, under-${MIN_AGE} account reports, or email-based account deletion requests, contact the BatchNotes maintainers:`,
     ],
     bullets: [
       { label: "Maintainers Operating BatchNotes", detail: "Samriddha Majumder, Ashmit Samanta" },
@@ -317,6 +323,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
 ];
 
 export const POLICY_PLACEHOLDERS: PolicyPlaceholder[] = [
+  { token: "TODO_LEGAL_REVIEW", meaning: `Legal review of self-declared ${formatMinimumAgeLabel()} minimum age vs India DPDP Act children's consent rules (effective 13 May 2027; internal review deadline 1 April 2027)` },
   { token: "TODO_BACKUP_RETENTION", meaning: "Actual snapshot retention window of Render / PostgreSQL / object storage backups" },
   { token: "TODO_LOG_RETENTION", meaning: "Actual retention window for Render HTTP and server runtime logs" },
   { token: "TODO_DELETION_RESPONSE_DAYS", meaning: "Response SLA (e.g. 7 business days) for manual email deletion requests" },

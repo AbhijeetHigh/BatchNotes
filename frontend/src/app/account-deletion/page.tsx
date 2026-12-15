@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Mail, ShieldCheck, Trash2 } from "lucide-react";
 import { AccountDeletionQuickAction, PublicLegalLayout } from "@/components/PublicLegalLayout";
+import { MIN_AGE, formatMinimumAgeLabel } from "@/lib/agePolicy";
 
 export const metadata: Metadata = {
   title: "Account Deletion — BatchNotes",
@@ -72,7 +73,7 @@ export default function AccountDeletionPage() {
                 </h2>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-fg-muted">
-                If you graduated, lost access to your college Google account, want to report an under-18 account, or cannot complete in-app re-authentication, email your request to our privacy maintainers (Samriddha Majumder &amp; Ashmit Samanta, Techno International New Town):
+                {`If you graduated, lost access to your college Google account, want to report an account below the minimum age (${MIN_AGE}), or cannot complete in-app re-authentication, email your request to our privacy maintainers (Samriddha Majumder & Ashmit Samanta, Techno International New Town):`}
               </p>
 
               <div className="mt-3 flex flex-col gap-2 rounded-xl border border-border bg-sunken px-4 py-3 font-mono text-xs font-bold text-fg sm:text-sm">
@@ -124,7 +125,7 @@ export default function AccountDeletionPage() {
             <div>
               <h3 className="text-sm font-bold text-fg">Permanently deleted</h3>
               <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
-                <li>Your profile record (name, college email, Student ID, section, role, 18+ confirmation record, timestamps)</li>
+                <li>{`Your profile record (name, college email, Student ID, section, role, minimum-age (${formatMinimumAgeLabel()}) confirmation record, timestamps)`}</li>
                 <li>Every note contribution you created, extracted PDF/OCR text, and AI review outputs</li>
                 <li>Moderation reports you submitted and reports targeting notes you uploaded</li>
                 <li>All PDF files you uploaded from server disk or Hugging Face S3 object storage</li>

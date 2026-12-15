@@ -438,9 +438,9 @@ function LibraryContent() {
 
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-fg-subtle">
                       <div>
-                        PDF: <strong className="text-fg">{n.fileName}</strong> ({formatFileSize(n.fileSizeBytes)}), By{" "}
-                        {n.contributorName} (<span className="font-mono">{n.contributorStudentId}</span>),{" "}
-                        {formatDate(n.createdAt)}
+                        PDF: <strong className="text-fg">{n.fileName}</strong> ({formatFileSize(n.fileSizeBytes)}) · Contributor{" "}
+                        <span className="font-mono">{n.contributorStudentId || n.contributorSection || "Verified"}</span> (
+                        {n.contributorSection}), {formatDate(n.createdAt)}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {n.hasFileOnDisk && (

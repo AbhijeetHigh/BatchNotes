@@ -11,7 +11,7 @@ import jwt
 
 from app import main as app_main
 from app.auth import FirebaseVerifier
-from app.config import Settings
+from app.config import MIN_AGE, Settings
 from app.db import Database
 
 
@@ -173,6 +173,8 @@ def test_unconfirmed_users_blocked_from_protected_endpoints_until_confirmed(tmp_
     assert ok_consent.status_code == 200, ok_consent.text
     user_after = ok_consent.json()["user"]
     assert user_after["ageConfirmed"] is True
+    assert user_after["ageConfirmedMin"] == MIN_AGE
+    assert user_after["minAge"] == MIN_AGE
     assert user_after["ageConfirmedAt"] != ""
     assert user_after["policyVersionAccepted"] == "2026-12-15"
     assert client.get("/api/v1/notes", headers=legacy_headers).status_code == 200
@@ -289,8 +291,126 @@ def test_legacy_sqlite_schema_migrates_age_columns_cleanly(tmp_path: Path) -> No
 
     migrated = Database(data_dir)
     with migrated.connect() as mconn:
+        mconn.execute("ALTER TABLE students ADD COLUMN age_confirmed_old_only INTEGER")
         row = mconn.execute("SELECT * FROM students WHERE id = 'u1'").fetchone()
     d = migrated.student_row_to_dict(row)
     assert d["ageConfirmed"] is False
+    assert d["ageConfirmedMin"] == 0
     assert d["ageConfirmedAt"] == ""
     assert d["policyVersionAccepted"] == ""
+
+
+def test_legacy_boolean_confirmed_without_age_confirmed_min_prompts_reconsent(tmp_path: Path) -> None:
+    # Simulate an existing DB from the previous boolean-only age_confirmed release (without age_confirmed_min).
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    db_path = data_dir / "batchnotes.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE students (
+            id TEXT PRIMARY KEY,
+            provider TEXT NOT NULL,
+            full_name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'student',
+            student_id TEXT NOT NULL DEFAULT '',
+            section TEXT NOT NULL DEFAULT '',
+            profile_completed INTEGER NOT NULL DEFAULT 0,
+            age_confirmed INTEGER NOT NULL DEFAULT 0,
+            age_confirmed_at TEXT NOT NULL DEFAULT '',
+            policy_version_accepted TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO students VALUES (
+            'uid_pre_min', 'google', 'Existing User', 'existing@tint.edu.in',
+            'student', '24CSE099', 'CSE 1', 1, 1, '2026-12-01T00:00:00Z',
+            '2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    priv, pub = _generate_rsa_pair()
+    cfg = _make_settings(tmp_path)
+    verifier = FirebaseVerifier(cfg.firebase_project_id, fixed_keys={"test-kid": pub})
+    app = app_main.create_app(cfg, verifier=verifier)
+    client = TestClient(app)
+    tok = _mint_id_token(
+        priv, project_id=cfg.firebase_project_id, uid="uid_pre_min", email="existing@tint.edu.in", name="Existing User"
+    )
+    h = {"Authorization": f"Bearer {tok}"}
+
+    me = client.get("/api/v1/auth/me", headers=h)
+    assert me.status_code == 200
+    assert me.json()["needsAgeConfirmation"] is True
+    assert me.json()["user"]["ageConfirmedMin"] == 0
+    assert client.get("/api/v1/notes", headers=h).status_code == 403
+
+
+def test_raising_min_age_blocks_lower_confirmed_users_until_reconfirmed(tmp_path: Path) -> None:
+    priv, pub = _generate_rsa_pair()
+    cfg_16 = _make_settings(tmp_path, min_age=16, policy_version="2026-12-15")
+    verifier = FirebaseVerifier(cfg_16.firebase_project_id, fixed_keys={"test-kid": pub})
+    app_16 = app_main.create_app(cfg_16, verifier=verifier)
+    client_16 = TestClient(app_16)
+
+    tok = _mint_id_token(
+        priv, project_id=cfg_16.firebase_project_id, uid="uid_raise", email="raise@tint.edu.in", name="Raise User"
+    )
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    # Confirm under MIN_AGE = 16
+    prof_res = client_16.put(
+        "/api/v1/auth/me",
+        headers=headers,
+        json={"fullName": "Raise User", "studentId": "24CSE444", "section": "CSE 1", "ageConfirmed": True},
+    )
+    assert prof_res.status_code == 200
+    assert prof_res.json()["user"]["ageConfirmedMin"] == 16
+    assert prof_res.json()["user"]["minAge"] == 16
+    assert prof_res.json()["user"]["ageConfirmed"] is True
+    assert client_16.get("/api/v1/notes", headers=headers).status_code == 200
+
+    # Raise threshold cleanly to MIN_AGE = 19 (verifying both re-consent and dynamic age text in errors)
+    cfg_19 = _make_settings(tmp_path, min_age=19, policy_version="2027-04-01")
+    app_19 = app_main.create_app(cfg_19, verifier=verifier)
+    client_19 = TestClient(app_19)
+
+    me_19 = client_19.get("/api/v1/auth/me", headers=headers)
+    assert me_19.status_code == 200
+    assert me_19.json()["needsAgeConfirmation"] is True
+    assert me_19.json()["minAge"] == 19
+    assert me_19.json()["user"]["ageConfirmed"] is False
+    assert me_19.json()["user"]["ageConfirmedMin"] == 16
+
+    blocked_notes = client_19.get("/api/v1/notes", headers=headers)
+    assert blocked_notes.status_code == 403
+    assert "19 or older" in blocked_notes.json()["error"]
+    assert (
+        client_19.post(
+            "/api/v1/notes",
+            headers=headers,
+            data={"subjectId": "maths", "moduleNumber": "1", "topic": "Blocked", "section": "CSE 1"},
+            files={"file": ("blocked.pdf", _sample_pdf("blocked"), "application/pdf")},
+        ).status_code
+        == 403
+    )
+
+    bad_consent = client_19.post("/api/v1/auth/age-consent", headers=headers, json={"ageConfirmed": False})
+    assert bad_consent.status_code == 400
+    assert "19 or older" in bad_consent.json()["error"]
+
+    reconfirmed = client_19.post("/api/v1/auth/age-consent", headers=headers, json={"ageConfirmed": True})
+    assert reconfirmed.status_code == 200
+    assert reconfirmed.json()["needsAgeConfirmation"] is False
+    assert reconfirmed.json()["user"]["ageConfirmedMin"] == 19
+    assert reconfirmed.json()["user"]["ageConfirmed"] is True
+    assert reconfirmed.json()["user"]["policyVersionAccepted"] == "2027-04-01"
+    assert client_19.get("/api/v1/notes", headers=headers).status_code == 200

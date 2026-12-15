@@ -241,7 +241,7 @@ export default function DashboardPage() {
                     </div>
                     <div className="mt-2 flex items-center justify-between text-xs text-fg-subtle">
                       <span>
-                        By {n.contributorName} ({formatDate(n.createdAt)})
+                        {n.contributorStudentId || n.contributorSection} · {formatDate(n.createdAt)}
                       </span>
                       <Link href="/library" className="font-bold text-primary hover:underline">
                         View Library

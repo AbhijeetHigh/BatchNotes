@@ -29,6 +29,7 @@ import {
   fetchAdminUsers,
   suspendAdminUser,
 } from "@/lib/api";
+import { MIN_AGE, formatMinimumAgeLabel } from "@/lib/agePolicy";
 import { reauthenticateCurrentUser, requiresPasswordForReauth } from "@/lib/firebase";
 import type { AdminUserDetail, AdminUserListItem, NoteContribution } from "@/lib/subjects";
 import { cn, formatDate, formatFileSize } from "@/lib/utils";
@@ -522,8 +523,12 @@ export default function AdminUsersPage() {
                         <dd className="text-fg">{selectedUser.provider}</dd>
                       </div>
                       <div>
-                        <dt className="text-fg-subtle">18+ Confirmed</dt>
-                        <dd className="text-fg">{selectedUser.ageConfirmed ? "Yes" : "No"}</dd>
+                        <dt className="text-fg-subtle">{formatMinimumAgeLabel(selectedUser.minAge ?? MIN_AGE)} Confirmed</dt>
+                        <dd className="text-fg">
+                          {selectedUser.ageConfirmed
+                            ? `Yes (${selectedUser.ageConfirmedMin ?? selectedUser.minAge ?? MIN_AGE}+)`
+                            : `No (${selectedUser.ageConfirmedMin ? `confirmed ${selectedUser.ageConfirmedMin}+` : "pending"})`}
+                        </dd>
                       </div>
                       <div>
                         <dt className="text-fg-subtle">Joined</dt>

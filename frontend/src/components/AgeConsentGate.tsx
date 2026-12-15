@@ -9,17 +9,19 @@ import { DeleteAccountModal } from "@/components/DeleteAccountModal";
 import EqualizerLoader from "@/components/EqualizerLoader";
 import { useToast } from "@/components/ToastProvider";
 import { PRIVACY_POLICY_META } from "@/content/privacyPolicy";
+import { MIN_AGE, formatAgeValidationError, formatMinimumAgeLabel } from "@/lib/agePolicy";
 import { acceptAgeConsent, clearBrowserStorageForAccountDeletion } from "@/lib/api";
 
 /**
- * Blocking one-time confirmation gate shown on next login for existing accounts
- * whose age_confirmed flag is still false. Declining lets the user sign out or
- * immediately delete their account without being blocked.
+ * Blocking one-time confirmation gate shown on login for existing accounts or when
+ * the required minimum age threshold increases beyond what the user previously confirmed.
+ * Declining lets the user sign out or immediately delete their account without being blocked.
  */
 export function AgeConsentGate() {
   const { user, refreshProfile, signOut } = useAuth();
   const { showToast } = useToast();
   const router = useRouter();
+  const requiredAge = user?.minAge ?? MIN_AGE;
 
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,7 +33,7 @@ export function AgeConsentGate() {
     event.preventDefault();
     if (busy) return;
     if (!confirmed) {
-      setError("Please check the box to confirm you are 18 or older and have read the Privacy Policy.");
+      setError(formatAgeValidationError(requiredAge));
       return;
     }
 
@@ -56,7 +58,7 @@ export function AgeConsentGate() {
       // Ignore client sign-out error cleanly
     }
     clearBrowserStorageForAccountDeletion();
-    showToast("You have been signed out. BatchNotes requires users to be 18 or older.", "info");
+    showToast(`You have been signed out. BatchNotes requires users to be ${requiredAge} or older.`, "info");
     router.replace("/");
   };
 
@@ -84,7 +86,7 @@ export function AgeConsentGate() {
               One-Time Account Confirmation
             </p>
             <h1 className="font-display text-xl font-bold text-fg sm:text-2xl">
-              Confirm 18+ Eligibility &amp; Privacy Policy
+              Confirm {formatMinimumAgeLabel(requiredAge)} Eligibility &amp; Privacy Policy
             </h1>
           </div>
         </div>
@@ -95,8 +97,8 @@ export function AgeConsentGate() {
         </div>
 
         <p className="mt-4 text-sm leading-relaxed text-fg-muted">
-          BatchNotes is restricted to users aged <strong className="text-fg">18 or older</strong> and is not
-          directed at anyone under 18. We do not collect your date of birth, track you across websites,
+          BatchNotes is restricted to users aged <strong className="text-fg">{requiredAge} or older</strong> and is not
+          directed at anyone under {requiredAge}. We do not collect your date of birth, track you across websites,
           or show ads. Before accessing notes or uploading PDFs, confirm our{" "}
           <Link href="/privacy" className="font-bold text-primary underline underline-offset-2 hover:opacity-80">
             Privacy Policy (version {PRIVACY_POLICY_META.lastUpdated})
@@ -131,7 +133,7 @@ export function AgeConsentGate() {
               className="mt-0.5 size-5 shrink-0 accent-primary"
             />
             <span className="leading-snug">
-              I confirm I am <strong>18 or older</strong> and have read the{" "}
+              I confirm I am <strong>{requiredAge} or older</strong> and have read the{" "}
               <Link href="/privacy" className="font-bold text-primary underline underline-offset-2 hover:opacity-80">
                 Privacy Policy
               </Link>
@@ -164,14 +166,14 @@ export function AgeConsentGate() {
               }}
               className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border-strong bg-surface px-4 py-2.5 text-sm font-semibold text-fg-muted transition-colors hover:bg-sunken hover:text-fg disabled:opacity-50"
             >
-              Decline / Under 18
+              Decline / Under {requiredAge}
             </button>
           </div>
         </form>
 
         {declining && (
           <div className="mt-4 rounded-xl border border-warning/40 bg-warning-soft/50 p-4 text-xs leading-relaxed text-fg">
-            <p className="font-bold text-warning">If you are under 18 or choose not to accept:</p>
+            <p className="font-bold text-warning">If you are under {requiredAge} or choose not to accept:</p>
             <p className="mt-1 text-fg-muted">
               You cannot access BatchNotes content. You may sign out right now or permanently delete your account and uploaded files.
             </p>

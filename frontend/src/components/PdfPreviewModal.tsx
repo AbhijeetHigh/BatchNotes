@@ -178,7 +178,7 @@ export function PdfPreviewModal({ note, onClose, adminPreview = false, onReport 
   }, [note, onClose, pageCount]);
 
   if (!note) return null;
-  const watermark = user?.studentId?.trim() || user?.email || "Registered viewer";
+  const watermark = user?.studentId?.trim() || "Registered viewer";
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="pdf-preview-title"
