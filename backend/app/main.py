@@ -41,6 +41,9 @@ from .permissions import (
     can,
     faculty_allowed_sections_for_subject,
     faculty_assigned_subject_ids,
+    get_env_cr_role,
+    get_env_faculty_role,
+    is_env_role_allowlisted,
     is_env_super_admin,
     resolve_effective_role,
     validate_role_assignment,
@@ -316,8 +319,8 @@ def create_app(
         if not email_verified or "@" not in email:
             raise HTTPException(status_code=403, detail="Use a verified college Google account to access BatchNotes.")
         email_domain = email.rsplit("@", 1)[1]
-        env_super_admin = is_env_super_admin(cfg, uid, email, email_verified, sign_in_provider)
-        if not env_super_admin and email_domain not in (cfg.student_email_domain, cfg.teacher_email_domain):
+        env_allowlisted = is_env_role_allowlisted(cfg, uid, email, email_verified, sign_in_provider)
+        if not env_allowlisted and email_domain not in (cfg.student_email_domain, cfg.teacher_email_domain):
             raise HTTPException(status_code=403, detail="Only authorised @tint.edu.in student and @tict.edu.in faculty accounts can access BatchNotes.")
 
         now = _now_iso()
@@ -333,6 +336,8 @@ def create_app(
         with db.connect() as conn:
             row = conn.execute("SELECT * FROM students WHERE id = ?", (uid,)).fetchone()
             if row:
+                if role_info["role"] == "cr" and not role_info.get("roleScopeValue") and row["section"]:
+                    role_info["roleScopeValue"] = row["section"]
                 conn.execute(
                     "UPDATE students SET role = ?, full_name = CASE WHEN ? != '' THEN ? ELSE full_name END, email = CASE WHEN ? != '' THEN ? ELSE email END, updated_at = ? WHERE id = ?",
                     (effective_role, name, name, email, email, now, uid),
@@ -1205,8 +1210,13 @@ def create_app(
         items = []
         for row in rows:
             uid_val = row["id"]
-            if is_env_super_admin(cfg, uid_val, row["email"], True, row["provider"] or "google.com"):
+            row_provider = row["provider"] or "google.com"
+            if is_env_super_admin(cfg, uid_val, row["email"], True, row_provider):
                 eff_role = "super_admin"
+            elif get_env_faculty_role(cfg, row["email"], True, row_provider) is not None:
+                eff_role = "faculty"
+            elif get_env_cr_role(cfg, row["email"], True, row_provider) is not None:
+                eff_role = "cr"
             elif uid_val in active_roles:
                 eff_role = active_roles[uid_val]
             else:
@@ -1450,7 +1460,23 @@ def create_app(
         items = []
         for row in rows:
             uid_val = row["id"]
-            env_super = is_env_super_admin(cfg, uid_val, row["email"], True, row["provider"] or "google.com")
+            row_provider = row["provider"] or "google.com"
+            env_super = is_env_super_admin(cfg, uid_val, row["email"], True, row_provider)
+            env_fac = get_env_faculty_role(cfg, row["email"], True, row_provider)
+            env_cr = get_env_cr_role(cfg, row["email"], True, row_provider)
+            resolved_role = (
+                "super_admin"
+                if env_super
+                else (
+                    "faculty"
+                    if env_fac is not None
+                    else (
+                        "cr"
+                        if env_cr is not None
+                        else (active_roles.get(uid_val) or row["role"] or "student")
+                    )
+                )
+            )
             items.append(
                 {
                     "id": uid_val,
@@ -1458,7 +1484,7 @@ def create_app(
                     "email": row["email"] or "",
                     "studentId": row["student_id"] or "",
                     "section": row["section"] or "",
-                    "role": "super_admin" if env_super else (active_roles.get(uid_val) or row["role"] or "student"),
+                    "role": resolved_role,
                     "suspended": bool(row["suspended"]),
                     "isEnvSuperAdmin": env_super,
                     "activeRole": active_roles.get(uid_val, ""),

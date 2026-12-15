@@ -203,6 +203,100 @@ def is_env_super_admin(
     )
 
 
+def _parse_env_role_entry(raw_entry: str) -> tuple[str, str]:
+    """Split an env role entry 'email|optional_scope' into (lowercase_email, scope_spec)."""
+    if "|" in raw_entry:
+        email_part, scope_part = raw_entry.split("|", 1)
+        return email_part.strip().lower(), scope_part.strip()
+    return raw_entry.strip().lower(), ""
+
+
+def _resolve_env_faculty_scope(scope_spec: str) -> tuple[str, str]:
+    clean = (scope_spec or "").strip()
+    if not clean or clean == "*":
+        return "global", "*"
+    if ":" in clean:
+        kind, val = clean.split(":", 1)
+        kind_l = kind.strip().lower()
+        val_s = val.strip()
+        if kind_l == "section" and val_s.upper() in SECTIONS:
+            return "section", val_s.upper()
+        if kind_l == "subject":
+            tokens = [t.strip().lower() for t in val_s.split("+") if t.strip().lower() in SUBJECT_BY_ID]
+            if not tokens:
+                tokens = [t.strip().lower() for t in val_s.split(",") if t.strip().lower() in SUBJECT_BY_ID]
+            if tokens:
+                return "subject", ",".join(tokens)
+        if kind_l == "global":
+            return "global", "*"
+    if clean.upper() in SECTIONS:
+        return "section", clean.upper()
+    if clean.lower() in SUBJECT_BY_ID:
+        return "subject", clean.lower()
+    return "global", "*"
+
+
+def _resolve_env_cr_scope(scope_spec: str, fallback_section: str = "") -> tuple[str, str]:
+    clean = (scope_spec or "").strip()
+    if clean.lower().startswith("section:"):
+        clean = clean.split(":", 1)[1].strip()
+    if clean.upper() in SECTIONS:
+        return "section", clean.upper()
+    fb = (fallback_section or "").strip().upper()
+    if fb in SECTIONS:
+        return "section", fb
+    return "section", ""
+
+
+def get_env_faculty_role(
+    cfg: Settings,
+    email: str,
+    email_verified: bool,
+    sign_in_provider: str | None,
+) -> tuple[str, str] | None:
+    if sign_in_provider != "google.com" or email_verified is not True or not email or "@" not in email:
+        return None
+    clean_email = email.strip().lower()
+    if clean_email.rsplit("@", 1)[1] != cfg.teacher_email_domain:
+        return None
+    for entry in cfg.faculty_admin_emails:
+        entry_email, scope_spec = _parse_env_role_entry(entry)
+        if entry_email == clean_email:
+            return _resolve_env_faculty_scope(scope_spec)
+    return None
+
+
+def get_env_cr_role(
+    cfg: Settings,
+    email: str,
+    email_verified: bool,
+    sign_in_provider: str | None,
+    *,
+    fallback_section: str = "",
+) -> tuple[str, str] | None:
+    if sign_in_provider != "google.com" or email_verified is not True or not email or "@" not in email:
+        return None
+    clean_email = email.strip().lower()
+    if clean_email.rsplit("@", 1)[1] != cfg.student_email_domain:
+        return None
+    for entry in cfg.cr_admin_emails:
+        entry_email, scope_spec = _parse_env_role_entry(entry)
+        if entry_email == clean_email:
+            return _resolve_env_cr_scope(scope_spec, fallback_section=fallback_section)
+    return None
+
+
+def is_env_role_allowlisted(
+    cfg: Settings,
+    uid: str,
+    email: str,
+    email_verified: bool,
+    sign_in_provider: str | None,
+) -> bool:
+    # Only super_admin may use any email domain; faculty uses @tict.edu.in and CR/student use @tint.edu.in.
+    return is_env_super_admin(cfg, uid, email, email_verified, sign_in_provider)
+
+
 def _default_student_role_info() -> dict:
     return {
         "role": ROLE_STUDENT,
@@ -223,8 +317,9 @@ def resolve_effective_role(
     email_verified: bool,
     sign_in_provider: str | None,
     now_iso: str | None = None,
+    fallback_section: str = "",
 ) -> dict:
-    """Resolve user's authoritative role from env SUPER_ADMIN_* or active DB user_roles."""
+    """Resolve user's authoritative role from env role lists or active DB user_roles."""
     if is_env_super_admin(cfg, uid, email, email_verified, sign_in_provider):
         return {
             "role": ROLE_SUPER_ADMIN,
@@ -233,6 +328,30 @@ def resolve_effective_role(
             "roleExpiresAt": "",
             "roleId": "",
             "isEnvSuperAdmin": True,
+        }
+
+    env_faculty = get_env_faculty_role(cfg, email, email_verified, sign_in_provider)
+    if env_faculty is not None:
+        return {
+            "role": ROLE_FACULTY,
+            "roleScopeType": env_faculty[0],
+            "roleScopeValue": env_faculty[1],
+            "roleExpiresAt": "",
+            "roleId": "",
+            "isEnvSuperAdmin": False,
+        }
+
+    env_cr = get_env_cr_role(
+        cfg, email, email_verified, sign_in_provider, fallback_section=fallback_section
+    )
+    if env_cr is not None:
+        return {
+            "role": ROLE_CR,
+            "roleScopeType": env_cr[0],
+            "roleScopeValue": env_cr[1],
+            "roleExpiresAt": "",
+            "roleId": "",
+            "isEnvSuperAdmin": False,
         }
 
     now_dt = datetime.now(timezone.utc) if not now_iso else (parse_iso_utc(now_iso) or datetime.now(timezone.utc))

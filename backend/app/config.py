@@ -43,6 +43,8 @@ class Settings:
     min_age: int = MIN_AGE
     super_admin_uids: tuple[str, ...] = ()
     super_admin_emails: tuple[str, ...] = ()
+    faculty_admin_emails: tuple[str, ...] = ()
+    cr_admin_emails: tuple[str, ...] = ()
     contact_email: str = ""
     show_faculty_name: bool = False
     hard_delete_cooloff_hours: int = 24
@@ -76,6 +78,14 @@ class Settings:
         super_admin_emails = tuple(
             addr.strip().lower() for addr in raw_super_emails.split(",") if addr.strip() and "@" in addr
         )
+        raw_faculty_emails = os.getenv("FACULTY_ADMIN_EMAILS", "").strip()
+        faculty_admin_emails = tuple(
+            entry.strip() for entry in raw_faculty_emails.split(",") if entry.strip() and "@" in entry
+        )
+        raw_cr_emails = os.getenv("CR_ADMIN_EMAILS", "").strip()
+        cr_admin_emails = tuple(
+            entry.strip() for entry in raw_cr_emails.split(",") if entry.strip() and "@" in entry
+        )
         raw_cache_ttl = max(1, int(os.getenv("ROLE_CACHE_TTL_SECONDS", "60")))
         return cls(
             port=int(os.getenv("PORT", "8000")),
@@ -105,6 +115,8 @@ class Settings:
             min_age=max(1, int(os.getenv("MIN_AGE", str(MIN_AGE)))),
             super_admin_uids=super_admin_uids,
             super_admin_emails=super_admin_emails,
+            faculty_admin_emails=faculty_admin_emails,
+            cr_admin_emails=cr_admin_emails,
             contact_email=os.getenv("CONTACT_EMAIL", "").strip(),
             show_faculty_name=_parse_bool_env(os.getenv("SHOW_FACULTY_NAME"), False),
             hard_delete_cooloff_hours=max(0, int(os.getenv("HARD_DELETE_COOLOFF_HOURS", "24"))),
