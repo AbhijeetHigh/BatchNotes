@@ -97,14 +97,34 @@ class Database:
                     contributor_section TEXT NOT NULL,
                     ai_status TEXT NOT NULL,
                     ai_review_json TEXT,
+                    uploaded_as_role TEXT NOT NULL DEFAULT 'student',
+                    role_tier INTEGER NOT NULL DEFAULT 1,
+                    helpful_count INTEGER NOT NULL DEFAULT 0,
                     visibility TEXT NOT NULL DEFAULT 'visible',
                     hidden_reason TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )""",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS uploaded_as_role TEXT NOT NULL DEFAULT 'student'",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS role_tier INTEGER NOT NULL DEFAULT 1",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS helpful_count INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE notes ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'visible'",
                 "ALTER TABLE notes ADD COLUMN IF NOT EXISTS hidden_reason TEXT NOT NULL DEFAULT ''",
+                """UPDATE notes
+                   SET role_tier = CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END
+                   WHERE role_tier != CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END""",
                 "CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_recommended ON notes(visibility, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_newest ON notes(visibility, created_at DESC, id DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_helpful ON notes(visibility, helpful_count DESC, created_at DESC, id DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_subj_recommended ON notes(visibility, subject_id, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)",
+                """CREATE TABLE IF NOT EXISTS note_votes (
+                    note_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (note_id, user_id)
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_note_votes_user ON note_votes(user_id)",
                 """CREATE TABLE IF NOT EXISTS reports (
                     id TEXT PRIMARY KEY,
                     note_id TEXT NOT NULL,
@@ -245,11 +265,21 @@ class Database:
                         contributor_section TEXT NOT NULL,
                         ai_status TEXT NOT NULL,
                         ai_review_json TEXT,
+                        uploaded_as_role TEXT NOT NULL DEFAULT 'student',
+                        role_tier INTEGER NOT NULL DEFAULT 1,
+                        helpful_count INTEGER NOT NULL DEFAULT 0,
                         visibility TEXT NOT NULL DEFAULT 'visible',
                         hidden_reason TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS note_votes (
+                        note_id TEXT NOT NULL,
+                        user_id TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        PRIMARY KEY (note_id, user_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_note_votes_user ON note_votes(user_id);
 
                     CREATE TABLE IF NOT EXISTS reports (
                         id TEXT PRIMARY KEY,
@@ -361,11 +391,36 @@ class Database:
                     conn.execute("ALTER TABLE students ADD COLUMN suspended_at TEXT NOT NULL DEFAULT ''")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_students_suspended ON students(suspended)")
                 note_columns = {row["name"] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
+                if "uploaded_as_role" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN uploaded_as_role TEXT NOT NULL DEFAULT 'student'")
+                if "role_tier" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN role_tier INTEGER NOT NULL DEFAULT 1")
+                if "helpful_count" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN helpful_count INTEGER NOT NULL DEFAULT 0")
                 if "visibility" not in note_columns:
                     conn.execute("ALTER TABLE notes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'visible'")
                 if "hidden_reason" not in note_columns:
                     conn.execute("ALTER TABLE notes ADD COLUMN hidden_reason TEXT NOT NULL DEFAULT ''")
+                conn.execute(
+                    """
+                    UPDATE notes
+                    SET role_tier = CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END
+                    WHERE role_tier != CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END
+                    """
+                )
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)")
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_notes_recommended ON notes(visibility, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_notes_newest ON notes(visibility, created_at DESC, id DESC)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_notes_helpful ON notes(visibility, helpful_count DESC, created_at DESC, id DESC)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_notes_subj_recommended ON notes(visibility, subject_id, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)"
+                )
                 audit_columns = {row["name"] for row in conn.execute("PRAGMA table_info(audit_log)").fetchall()}
                 if "actor_user_id" not in audit_columns:
                     conn.execute("ALTER TABLE audit_log ADD COLUMN actor_user_id TEXT NOT NULL DEFAULT ''")
@@ -452,8 +507,18 @@ class Database:
         }
 
     @staticmethod
-    def note_row_to_dict(row, include_extracted_text: bool = True) -> dict:
+    def note_row_to_dict(
+        row,
+        include_extracted_text: bool = True,
+        *,
+        show_faculty_name: bool = False,
+        user_has_voted: bool | None = None,
+    ) -> dict:
         has_file = bool(row["storage_rel_path"])
+        uploaded_as_role = str(row["uploaded_as_role"] or "student")
+        # Treat user-submitted content as potentially from minors: never expose student/CR full names,
+        # and only expose faculty names when SHOW_FACULTY_NAME is explicitly enabled.
+        visible_name = row["contributor_name"] if (show_faculty_name and uploaded_as_role == "faculty") else ""
         out = {
             "id": row["id"],
             "subjectId": row["subject_id"],
@@ -470,10 +535,12 @@ class Database:
             "hasFileOnDisk": has_file,
             "downloadUrl": f"/api/v1/notes/{row['id']}/download" if has_file else "",
             "contributorId": row["contributor_id"],
-            # Treat user-submitted content as potentially from minors: never expose full names in shared note views.
-            "contributorName": "",
+            "contributorName": visible_name,
             "contributorStudentId": row["contributor_student_id"],
             "contributorSection": row["contributor_section"],
+            "uploadedAsRole": uploaded_as_role,
+            "roleTier": int(row["role_tier"] if row["role_tier"] is not None else 1),
+            "helpfulCount": int(row["helpful_count"] if row["helpful_count"] is not None else 0),
             "aiStatus": row["ai_status"],
             "aiReview": json.loads(row["ai_review_json"]) if row["ai_review_json"] else None,
             "visibility": row["visibility"],
@@ -481,6 +548,8 @@ class Database:
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }
+        if user_has_voted is not None:
+            out["userHasVoted"] = bool(user_has_voted)
         if include_extracted_text:
             out["extractedPdfText"] = row["extracted_pdf_text"]
         return out

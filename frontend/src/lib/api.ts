@@ -10,10 +10,12 @@ import {
   type ModuleDocument,
   type NoteContribution,
   type NoteReport,
+  type NoteSort,
   type NoteStats,
   type ReportReason,
   type StudentProfile,
   type Subject,
+  type UploadRoleLabel,
 } from "./subjects";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "https://batchnotes-1.onrender.com/api/v1").replace(/\/$/, "");
@@ -31,10 +33,27 @@ export interface NoteFilters {
   moduleNumber?: string | number;
   aiStatus?: string;
   contributorId?: string;
+  sort?: NoteSort;
+  page?: number;
+  limit?: number;
 }
+
+export type NotesListResult = {
+  notes: NoteContribution[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  sort: NoteSort;
+};
 
 interface NotesCacheEntry {
   notes: NoteContribution[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  sort?: NoteSort;
   savedAt: number;
 }
 
@@ -45,7 +64,7 @@ interface StatsCacheEntry {
 
 const memoryNotesCache = new Map<string, NotesCacheEntry>();
 const refreshedNotesKeysThisBoot = new Set<string>();
-const inflightNotesRequests = new Map<string, Promise<ApiResponse<{ notes: NoteContribution[] }>>>();
+const inflightNotesRequests = new Map<string, Promise<ApiResponse<NotesListResult>>>();
 
 const memoryStatsCache = new Map<string, StatsCacheEntry>();
 const refreshedStatsScopesThisBoot = new Set<string>();
@@ -63,6 +82,9 @@ export function buildNotesFilterKey(filters?: NoteFilters): string {
     ["module", filters?.moduleNumber !== undefined && filters?.moduleNumber !== "" ? String(filters.moduleNumber) : ""],
     ["aiStatus", filters?.aiStatus || ""],
     ["contributorId", filters?.contributorId || ""],
+    ["sort", filters?.sort || "recommended"],
+    ["page", String(filters?.page ?? 1)],
+    ["limit", String(filters?.limit ?? 20)],
   ].filter(([, v]) => v !== "");
   if (parts.length === 0) return "all";
   return parts.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
@@ -104,7 +126,7 @@ function writeStorageNotes(scope: string, filterKey: string, entry: NotesCacheEn
 export function getCachedNotes(
   filters?: NoteFilters,
   explicitUserId?: string,
-): { notes: NoteContribution[]; needsRefresh: boolean } | null {
+): (NotesListResult & { needsRefresh: boolean }) | null {
   const scope = getCacheScope(explicitUserId);
   const filterKey = buildNotesFilterKey(filters);
   const fullKey = fullNotesKey(scope, filterKey);
@@ -121,7 +143,15 @@ export function getCachedNotes(
 
   const isExpiredInSession = Date.now() - entry.savedAt > IN_SESSION_TTL_MS;
   const needsRefresh = !refreshedNotesKeysThisBoot.has(fullKey) || isExpiredInSession;
-  return { notes: entry.notes, needsRefresh };
+  return {
+    notes: entry.notes,
+    total: typeof entry.total === "number" ? entry.total : entry.notes.length,
+    page: typeof entry.page === "number" ? entry.page : (filters?.page ?? 1),
+    pageSize: typeof entry.pageSize === "number" ? entry.pageSize : (filters?.limit ?? 20),
+    totalPages: typeof entry.totalPages === "number" ? entry.totalPages : 1,
+    sort: entry.sort ?? filters?.sort ?? "recommended",
+    needsRefresh,
+  };
 }
 
 export function getCachedStats(
@@ -483,7 +513,7 @@ export async function fetchStats(options?: {
 export async function fetchNotes(
   filters?: NoteFilters,
   options?: { forceRefresh?: boolean; userId?: string },
-): Promise<ApiResponse<{ notes: NoteContribution[] }>> {
+): Promise<ApiResponse<NotesListResult>> {
   const scope = getCacheScope(options?.userId);
   const filterKey = buildNotesFilterKey(filters);
   const fullKey = fullNotesKey(scope, filterKey);
@@ -491,7 +521,16 @@ export async function fetchNotes(
   if (!options?.forceRefresh) {
     const cached = getCachedNotes(filters, scope);
     if (cached && !cached.needsRefresh) {
-      return { ok: true, status: 200, notes: cached.notes };
+      return {
+        ok: true,
+        status: 200,
+        notes: cached.notes,
+        total: cached.total,
+        page: cached.page,
+        pageSize: cached.pageSize,
+        totalPages: cached.totalPages,
+        sort: cached.sort,
+      };
     }
   }
 
@@ -507,15 +546,27 @@ export async function fetchNotes(
   if (filters?.moduleNumber) params.set("module", String(filters.moduleNumber));
   if (filters?.aiStatus) params.set("aiStatus", filters.aiStatus);
   if (filters?.contributorId) params.set("contributorId", filters.contributorId);
+  if (filters?.sort) params.set("sort", filters.sort);
+  if (filters?.page) params.set("page", String(filters.page));
+  if (filters?.limit) params.set("limit", String(filters.limit));
   const qs = params.toString();
 
-  const req = apiRequest<{ notes: NoteContribution[] }>(`/notes${qs ? `?${qs}` : ""}`)
+  const req = apiRequest<NotesListResult>(`/notes${qs ? `?${qs}` : ""}`)
     .then((res) => {
       if (res.ok && Array.isArray(res.notes)) {
-        const entry: NotesCacheEntry = { notes: res.notes, savedAt: Date.now() };
+        const normalized: NotesListResult = {
+          notes: res.notes,
+          total: typeof res.total === "number" ? res.total : res.notes.length,
+          page: typeof res.page === "number" ? res.page : (filters?.page ?? 1),
+          pageSize: typeof res.pageSize === "number" ? res.pageSize : (filters?.limit ?? 20),
+          totalPages: typeof res.totalPages === "number" ? res.totalPages : 1,
+          sort: res.sort ?? filters?.sort ?? "recommended",
+        };
+        const entry: NotesCacheEntry = { ...normalized, savedAt: Date.now() };
         memoryNotesCache.set(fullKey, entry);
         refreshedNotesKeysThisBoot.add(fullKey);
         writeStorageNotes(scope, filterKey, entry);
+        return { ...res, ...normalized };
       }
       return res;
     })
@@ -525,6 +576,30 @@ export async function fetchNotes(
 
   inflightNotesRequests.set(fullKey, req);
   return req;
+}
+
+export async function toggleNoteHelpful(noteId: string) {
+  const res = await apiRequest<{ noteId: string; helpfulCount: number; userHasVoted: boolean }>(
+    `/notes/${encodeURIComponent(noteId)}/helpful`,
+    { method: "POST" },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
+export async function correctNoteRoleLabel(
+  noteId: string,
+  payload: { uploadedAsRole: UploadRoleLabel; reason?: string },
+) {
+  const res = await apiRequest<{ note: NoteContribution }>(
+    `/admin/notes/${encodeURIComponent(noteId)}/role-label`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
 }
 
 export async function fetchNoteById(id: string) {

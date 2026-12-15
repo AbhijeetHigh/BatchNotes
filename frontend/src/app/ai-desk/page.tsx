@@ -9,6 +9,7 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import EqualizerLoader from "@/components/EqualizerLoader";
 import { ReportNoteModal } from "@/components/ReportNoteModal";
+import { RoleBadge } from "@/components/RoleBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
 import { AnimatedHeadline } from "@/components/TypeMotion";
@@ -51,7 +52,7 @@ function AiDeskContent() {
 
   const refreshAll = useCallback(async () => {
     if (!user) return;
-    const cachedNotes = getCachedNotes({}, user.id);
+    const cachedNotes = getCachedNotes({ sort: "newest", limit: 200 }, user.id);
     if (cachedNotes) {
       setNotes(cachedNotes.notes);
       setSelectedId((prev) => {
@@ -61,7 +62,7 @@ function AiDeskContent() {
       });
     }
     const [notesRes, subs] = await Promise.all([
-      fetchNotes({}, { forceRefresh: Boolean(cachedNotes?.needsRefresh), userId: user.id }),
+      fetchNotes({ sort: "newest", limit: 200 }, { forceRefresh: Boolean(cachedNotes?.needsRefresh), userId: user.id }),
       fetchSubjects(),
     ]);
     setSubjects(subs);
@@ -224,6 +225,7 @@ function AiDeskContent() {
                         <span className="rounded-full border border-teal/20 bg-teal-soft px-2.5 py-0.5 font-mono text-xs font-medium text-teal">
                           {selectedNote.contributorSection}
                         </span>
+                        <RoleBadge uploadedAsRole={selectedNote.uploadedAsRole} section={selectedNote.contributorSection} />
                       </div>
                       <h3 className="font-display text-xl font-bold text-fg">{selectedNote.topic}</h3>
                       <p className="mt-0.5 text-xs text-fg-subtle">

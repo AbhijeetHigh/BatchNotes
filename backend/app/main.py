@@ -33,6 +33,7 @@ from .config import Settings
 from .db import Database
 from .pdf_utils import extract_pdf_text, read_upload_limited, render_markdown_pdf, validate_pdf_upload
 from .permissions import (
+    ROLE_RANK_TIER,
     RoleCache,
     authorize,
     build_faculty_note_scope_sql,
@@ -123,6 +124,15 @@ class RoleRevokeBody(BaseModel):
     reason: str = ""
 
 
+ALLOWED_NOTE_SORTS = ("recommended", "newest", "helpful")
+ALLOWED_UPLOAD_ROLES = ("student", "cr", "faculty")
+
+
+class CorrectRoleLabelBody(BaseModel):
+    uploadedAsRole: str = ""
+    reason: str = ""
+
+
 privacy_logger = logging.getLogger("batchnotes.privacy")
 FirebaseDeleter = Callable[[Settings, str, str], Awaitable[None]]
 FirebaseDisabler = Callable[[Settings, str, bool], Awaitable[None]]
@@ -200,6 +210,19 @@ def create_app(
     app = FastAPI(title="BatchNotes API", version="2.0.0")
     app.state.database = db
     app.state.role_cache = role_cache
+
+    def _note_dict(
+        row,
+        include_extracted_text: bool = True,
+        *,
+        user_has_voted: bool | None = None,
+    ) -> dict:
+        return db.note_row_to_dict(
+            row,
+            include_extracted_text=include_extracted_text,
+            show_faculty_name=cfg.show_faculty_name,
+            user_has_voted=user_has_voted,
+        )
 
     @app.middleware("http")
     async def admin_route_guard(request: Request, call_next):
@@ -672,6 +695,20 @@ def create_app(
                 "SELECT id, storage_rel_path FROM storage_cleanup_jobs WHERE user_id = ?",
                 (uid,),
             ).fetchall()
+            voted_other_rows = conn.execute(
+                "SELECT DISTINCT note_id FROM note_votes WHERE user_id = ?",
+                (uid,),
+            ).fetchall()
+            conn.execute("DELETE FROM note_votes WHERE user_id = ?", (uid,))
+            conn.execute(
+                "DELETE FROM note_votes WHERE note_id IN (SELECT id FROM notes WHERE contributor_id = ?)",
+                (uid,),
+            )
+            for vrow in voted_other_rows:
+                conn.execute(
+                    "UPDATE notes SET helpful_count = (SELECT COUNT(*) FROM note_votes WHERE note_id = ?) WHERE id = ?",
+                    (vrow["note_id"], vrow["note_id"]),
+                )
             conn.execute(
                 "DELETE FROM reports WHERE reporter_user_id = ? OR note_id IN (SELECT id FROM notes WHERE contributor_id = ?)",
                 (uid, uid),
@@ -923,7 +960,7 @@ def create_app(
         return {
             "ok": True,
             "user": detail,
-            "notes": [db.note_row_to_dict(r, include_extracted_text=False) for r in note_rows],
+            "notes": [_note_dict(r, include_extracted_text=False) for r in note_rows],
         }
 
     @app.post("/api/v1/admin/users/{user_id}/suspend")
@@ -1234,8 +1271,18 @@ def create_app(
         module: int = Query(default=0),
         aiStatus: str | None = None,
         contributorId: str | None = None,
+        sort: str = Query(default="recommended"),
+        page: int = Query(default=1, ge=1),
+        limit: int = Query(default=20, ge=1, le=200),
         user: dict = Depends(require_confirmed_user),
     ) -> dict:
+        sort_mode = sort.strip().lower() or "recommended"
+        if sort_mode not in ALLOWED_NOTE_SORTS:
+            raise HTTPException(
+                status_code=400,
+                detail="sort must be one of: recommended, newest, helpful.",
+            )
+
         clauses: list[str] = ["visibility = 'visible'"]
         args: list[object] = []
         if user.get("role") == "faculty":
@@ -1244,8 +1291,8 @@ def create_app(
             args.extend(scope_args)
 
         if subjectId and subjectId.strip():
-            clauses.append("LOWER(subject_id) = LOWER(?)")
-            args.append(subjectId.strip())
+            clauses.append("subject_id = ?")
+            args.append(subjectId.strip().lower())
         if section and section.strip():
             clauses.append("LOWER(contributor_section) = LOWER(?)")
             args.append(section.strip())
@@ -1259,35 +1306,67 @@ def create_app(
             clauses.append("contributor_id = ?")
             args.append(contributorId.strip())
 
-        sql = "SELECT * FROM notes"
-        if clauses:
-            sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY created_at DESC"
+        clean_q = (query or "").strip().lower()
+        if clean_q:
+            escaped_q = clean_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{escaped_q}%"
+            search_cols = [
+                "topic",
+                "subject_name",
+                "module_title",
+                "description",
+                "file_name",
+                "contributor_student_id",
+                "contributor_section",
+                "source_text",
+                "extracted_pdf_text",
+            ]
+            col_exprs = [f"LOWER({col}) LIKE ? ESCAPE '\\'" for col in search_cols]
+            if cfg.show_faculty_name:
+                col_exprs.append("(uploaded_as_role = 'faculty' AND LOWER(contributor_name) LIKE ? ESCAPE '\\')")
+            clauses.append("(" + " OR ".join(col_exprs) + ")")
+            args.extend([like] * len(col_exprs))
+
+        if sort_mode == "newest":
+            order_sql = "ORDER BY created_at DESC, id DESC"
+        elif sort_mode == "helpful":
+            order_sql = "ORDER BY helpful_count DESC, created_at DESC, id DESC"
+        else:
+            order_sql = "ORDER BY role_tier DESC, helpful_count DESC, created_at DESC, id DESC"
+
+        where_sql = " WHERE " + " AND ".join(clauses)
+        offset = (page - 1) * limit
 
         with db.connect() as conn:
-            rows = conn.execute(sql, args).fetchall()
+            total = int(conn.execute(f"SELECT COUNT(*) AS cnt FROM notes{where_sql}", args).fetchone()["cnt"])
+            rows = conn.execute(
+                f"SELECT * FROM notes{where_sql} {order_sql} LIMIT ? OFFSET ?",
+                [*args, limit, offset],
+            ).fetchall()
+            voted_ids: set[str] = set()
+            if rows:
+                note_ids = [r["id"] for r in rows]
+                placeholders = ", ".join("?" for _ in note_ids)
+                vote_rows = conn.execute(
+                    f"SELECT note_id FROM note_votes WHERE user_id = ? AND note_id IN ({placeholders})",
+                    [user["id"], *note_ids],
+                ).fetchall()
+                voted_ids = {vr["note_id"] for vr in vote_rows}
 
-        q = (query or "").strip().lower()
-        notes: list[dict] = []
-        for r in rows:
-            if q:
-                haystack = " ".join(
-                    [
-                        r["topic"],
-                        r["subject_name"],
-                        r["module_title"],
-                        r["description"],
-                        r["file_name"],
-                        r["contributor_name"],
-                        r["contributor_section"],
-                        r["source_text"],
-                        r["extracted_pdf_text"],
-                    ]
-                ).lower()
-                if q not in haystack:
-                    continue
-            notes.append(db.note_row_to_dict(r, include_extracted_text=False))
-        return {"ok": True, "notes": notes}
+        total_pages = max(1, (total + limit - 1) // limit)
+        notes = [
+            _note_dict(r, include_extracted_text=False, user_has_voted=(r["id"] in voted_ids))
+            for r in rows
+        ]
+        return {
+            "ok": True,
+            "notes": notes,
+            "total": total,
+            "page": page,
+            "pageSize": limit,
+            "totalPages": total_pages,
+            "sort": sort_mode,
+        }
 
     @app.post("/api/v1/notes", status_code=201)
     async def create_note(
@@ -1352,6 +1431,9 @@ def create_app(
         )
         extracted = extract_pdf_text(raw_bytes)
         now = _now_iso()
+        active_role = str(user.get("role") or "student").lower()
+        uploaded_as_role = active_role if active_role in ALLOWED_UPLOAD_ROLES else "student"
+        role_tier = ROLE_RANK_TIER[uploaded_as_role]
 
         try:
             with db.connect() as conn:
@@ -1362,8 +1444,8 @@ def create_app(
                         topic, description, source_text, extracted_pdf_text,
                         file_name, file_size_bytes, file_type, storage_rel_path,
                         contributor_id, contributor_name, contributor_student_id, contributor_section,
-                        ai_status, ai_review_json, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+                        ai_status, ai_review_json, uploaded_as_role, role_tier, helpful_count, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, ?, ?)
                     """,
                     (
                         note_id,
@@ -1385,6 +1467,8 @@ def create_app(
                         user["studentId"],
                         clean_section,
                         STATUS_PENDING,
+                        uploaded_as_role,
+                        role_tier,
                         now,
                         now,
                     ),
@@ -1397,7 +1481,7 @@ def create_app(
                 pass
             raise
 
-        return {"ok": True, "note": db.note_row_to_dict(row, include_extracted_text=True)}
+        return {"ok": True, "note": _note_dict(row, include_extracted_text=True)}
 
     @app.get("/api/v1/notes/{note_id}")
     async def get_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
@@ -1405,12 +1489,73 @@ def create_app(
             row = conn.execute(
                 "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'", (note_id,)
             ).fetchone()
+            voted = False
+            if row:
+                voted = (
+                    conn.execute(
+                        "SELECT 1 FROM note_votes WHERE note_id = ? AND user_id = ?",
+                        (note_id, user["id"]),
+                    ).fetchone()
+                    is not None
+                )
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
-        note_dict = db.note_row_to_dict(row, include_extracted_text=True)
+        note_dict = _note_dict(row, include_extracted_text=True, user_has_voted=voted)
         if not can(user, "note:view", note_dict):
             raise HTTPException(status_code=404, detail="Contribution not found.")
         return {"ok": True, "note": note_dict}
+
+    @app.post("/api/v1/notes/{note_id}/helpful")
+    async def toggle_note_helpful(
+        note_id: str,
+        user: dict = Depends(require_confirmed_user),
+    ) -> dict:
+        with db.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'",
+                (note_id,),
+            ).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+            note_dict = _note_dict(row, include_extracted_text=False)
+            if not can(user, "note:view", note_dict):
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+            if row["contributor_id"] == user["id"]:
+                raise HTTPException(status_code=403, detail="You cannot mark your own contribution as helpful.")
+
+            existing_vote = conn.execute(
+                "SELECT 1 FROM note_votes WHERE note_id = ? AND user_id = ?",
+                (note_id, user["id"]),
+            ).fetchone()
+            if existing_vote:
+                conn.execute(
+                    "DELETE FROM note_votes WHERE note_id = ? AND user_id = ?",
+                    (note_id, user["id"]),
+                )
+                user_has_voted = False
+            else:
+                conn.execute(
+                    "INSERT INTO note_votes (note_id, user_id, created_at) VALUES (?, ?, ?)",
+                    (note_id, user["id"], _now_iso()),
+                )
+                user_has_voted = True
+
+            helpful_count = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM note_votes WHERE note_id = ?",
+                    (note_id,),
+                ).fetchone()["cnt"]
+            )
+            conn.execute(
+                "UPDATE notes SET helpful_count = ? WHERE id = ?",
+                (helpful_count, note_id),
+            )
+        return {
+            "ok": True,
+            "noteId": note_id,
+            "helpfulCount": helpful_count,
+            "userHasVoted": user_has_voted,
+        }
 
     @app.patch("/api/v1/notes/{note_id}")
     async def update_note(note_id: str, body: NoteUpdateBody, user: dict = Depends(require_confirmed_user)) -> dict:
@@ -1420,7 +1565,7 @@ def create_app(
             ).fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail="Contribution not found.")
-            note_dict = db.note_row_to_dict(row, include_extracted_text=False)
+            note_dict = _note_dict(row, include_extracted_text=False)
             authorize(user, "note:owner_edit", note_dict, detail="Only the original contributor can edit this note.")
 
             next_subject_id = (body.subjectId if body.subjectId is not None else row["subject_id"]).strip().lower()
@@ -1471,7 +1616,7 @@ def create_app(
             )
             updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
 
-        return {"ok": True, "note": db.note_row_to_dict(updated, include_extracted_text=True)}
+        return {"ok": True, "note": _note_dict(updated, include_extracted_text=True)}
 
     @app.get("/api/v1/notes/{note_id}/preview")
     async def preview_note(
@@ -1483,7 +1628,7 @@ def create_app(
                 "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'",
                 (note_id,),
             ).fetchone()
-        if not row or not can(user, "note:download", db.note_row_to_dict(row, include_extracted_text=False)):
+        if not row or not can(user, "note:download", _note_dict(row, include_extracted_text=False)):
             raise HTTPException(status_code=404, detail="PDF file not found on server.")
         try:
             pdf_bytes = read_note_pdf(cfg, row["storage_rel_path"])
@@ -1515,7 +1660,7 @@ def create_app(
         authorize(
             user,
             "note:owner_delete",
-            db.note_row_to_dict(row, include_extracted_text=False),
+            _note_dict(row, include_extracted_text=False),
             detail="Only the original contributor can delete this note.",
         )
 
@@ -1526,6 +1671,7 @@ def create_app(
             raise HTTPException(status_code=502, detail="Cloud file storage is temporarily unavailable; the note was not deleted.")
 
         with db.connect() as conn:
+            conn.execute("DELETE FROM note_votes WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM reports WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
         return {"ok": True, "deleted": True, "id": note_id}
@@ -1559,7 +1705,7 @@ def create_app(
             ).fetchone()
             if not note_row:
                 raise HTTPException(status_code=404, detail="Contribution not found.")
-            note_dict = db.note_row_to_dict(note_row, include_extracted_text=False)
+            note_dict = _note_dict(note_row, include_extracted_text=False)
             if not can(user, "note:view", note_dict):
                 raise HTTPException(status_code=404, detail="Contribution not found.")
             authorize(user, "report:submit", note_dict, detail="You cannot report your own contribution.")
@@ -1665,7 +1811,7 @@ def create_app(
 
         grouped_items: list[dict] = []
         for nrow in note_rows:
-            note_dict = db.note_row_to_dict(nrow, include_extracted_text=False)
+            note_dict = _note_dict(nrow, include_extracted_text=False)
             reps = reports_by_note.get(nrow["id"], [])
             open_reps = [r for r in reps if r["status"] == "open"]
             reason_source = open_reps if open_reps else reps
@@ -1714,7 +1860,7 @@ def create_app(
             ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
-        authorize(admin_user, "note:view_hidden", db.note_row_to_dict(row, include_extracted_text=False))
+        authorize(admin_user, "note:view_hidden", _note_dict(row, include_extracted_text=False))
         if not row["storage_rel_path"]:
             raise HTTPException(status_code=404, detail="No PDF file stored for this contribution.")
         try:
@@ -1760,7 +1906,7 @@ def create_app(
             authorize(
                 admin_user,
                 perm_action,
-                db.note_row_to_dict(existing, include_extracted_text=False),
+                _note_dict(existing, include_extracted_text=False),
                 detail="You cannot moderate your own contribution or notes outside your scope.",
             )
             conn.execute(
@@ -1779,7 +1925,48 @@ def create_app(
                 created_at=now,
             )
             updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
-        return {"ok": True, "note": db.note_row_to_dict(updated, include_extracted_text=False)}
+        return {"ok": True, "note": _note_dict(updated, include_extracted_text=False)}
+
+    @app.patch("/api/v1/admin/notes/{note_id}/role-label")
+    async def admin_correct_note_role_label(
+        note_id: str,
+        body: CorrectRoleLabelBody,
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        next_role = body.uploadedAsRole.strip().lower()
+        if next_role not in ALLOWED_UPLOAD_ROLES:
+            raise HTTPException(status_code=400, detail="uploadedAsRole must be one of: student, cr, faculty.")
+
+        reason = body.reason.strip()[:300] or f"Updated upload role label to {next_role}"
+        now = _now_iso()
+        with db.connect() as conn:
+            existing = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+            authorize(
+                admin_user,
+                "note:correct_role_label",
+                _note_dict(existing, include_extracted_text=False),
+                detail="You cannot edit upload labels on your own note.",
+            )
+            prev_role = existing["uploaded_as_role"] or "student"
+            conn.execute(
+                "UPDATE notes SET uploaded_as_role = ?, role_tier = ?, updated_at = ? WHERE id = ?",
+                (next_role, ROLE_RANK_TIER[next_role], now, note_id),
+            )
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                "note_role_label_update",
+                "note",
+                note_id,
+                actor_role=admin_user["role"],
+                scope="global",
+                reason=f"{prev_role} -> {next_role}: {reason}"[:200],
+                created_at=now,
+            )
+            updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        return {"ok": True, "note": _note_dict(updated, include_extracted_text=False)}
 
     @app.post("/api/v1/admin/reports/{report_id}/resolve")
     async def admin_resolve_report(
@@ -1872,7 +2059,7 @@ def create_app(
             authorize(
                 admin_user,
                 "note:takedown",
-                db.note_row_to_dict(existing, include_extracted_text=False),
+                _note_dict(existing, include_extracted_text=False),
                 detail="You cannot take down your own note.",
             )
             conn.execute(
@@ -1899,7 +2086,7 @@ def create_app(
                 created_at=now,
             )
             updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
-        return {"ok": True, "note": db.note_row_to_dict(updated, include_extracted_text=False)}
+        return {"ok": True, "note": _note_dict(updated, include_extracted_text=False)}
 
     @app.delete("/api/v1/admin/notes/{note_id}")
     async def admin_permanent_delete_note(
@@ -1923,7 +2110,7 @@ def create_app(
         authorize(
             admin_user,
             "note:permanent_delete",
-            db.note_row_to_dict(row, include_extracted_text=False),
+            _note_dict(row, include_extracted_text=False),
             detail="You cannot permanently delete your own note.",
         )
 
@@ -1950,6 +2137,7 @@ def create_app(
 
         now = _now_iso()
         with db.connect() as conn:
+            conn.execute("DELETE FROM note_votes WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM reports WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
             db.write_audit_log(
@@ -1978,7 +2166,7 @@ def create_app(
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
 
-        note = db.note_row_to_dict(row, include_extracted_text=True)
+        note = _note_dict(row, include_extracted_text=True)
         if not can(user, "ai:analyze", note):
             raise HTTPException(status_code=404, detail="Contribution not found.")
         warnings: list[str] = []
@@ -2026,7 +2214,7 @@ def create_app(
 
         response = {
             "ok": True,
-            "note": db.note_row_to_dict(updated_row, include_extracted_text=True),
+            "note": _note_dict(updated_row, include_extracted_text=True),
             "liveAiConfigured": cfg.has_live_ai_key,
         }
         if warnings:
@@ -2066,7 +2254,7 @@ def create_app(
         matching = []
         ocr_warnings = []
         for source_row in rows:
-            note = db.note_row_to_dict(source_row, include_extracted_text=True)
+            note = _note_dict(source_row, include_extracted_text=True)
             if cfg.gemini_api_key:
                 try:
                     original_pdf = await asyncio.to_thread(read_note_pdf, cfg, source_row["storage_rel_path"])

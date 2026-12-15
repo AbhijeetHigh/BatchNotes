@@ -38,7 +38,7 @@ export default function ProfilePage() {
     setFullName(user.fullName || "");
     setStudentId(user.studentId || "");
     setSection(user.section || "");
-    fetchNotes({ contributorId: user.id }).then((res) => {
+    fetchNotes({ contributorId: user.id, sort: "newest", limit: 200 }).then((res) => {
       if (res.ok) setMine(res.notes);
     });
   }, [user]);
@@ -78,11 +78,20 @@ export default function ProfilePage() {
   };
 
   const handleExport = async () => {
-    const notesRes = await fetchNotes();
+    const allNotes: NoteContribution[] = [];
+    let currentPage = 1;
+    let maxPages = 1;
+    do {
+      const notesRes = await fetchNotes({ sort: "newest", page: currentPage, limit: 200 });
+      if (!notesRes.ok) break;
+      allNotes.push(...notesRes.notes);
+      maxPages = notesRes.totalPages;
+      currentPage += 1;
+    } while (currentPage <= maxPages);
     const payload = {
       exportedAt: new Date().toISOString(),
       student: user,
-      contributions: notesRes.ok ? notesRes.notes : [],
+      contributions: allNotes,
     };
     downloadBlob(JSON.stringify(payload, null, 2), "batchnotes-backup.json", "application/json");
     showToast("Exported BatchNotes JSON backup.", "success");

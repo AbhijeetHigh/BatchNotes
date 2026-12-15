@@ -66,6 +66,10 @@ export interface AiReview {
 
 export type NoteVisibility = "visible" | "hidden" | "removed";
 
+export type UploadRoleLabel = "student" | "cr" | "faculty";
+
+export type NoteSort = "recommended" | "newest" | "helpful";
+
 export type ReportReason =
   | "copyright"
   | "wrong/misleading"
@@ -220,6 +224,10 @@ export interface NoteContribution {
   contributorName: string;
   contributorStudentId: string;
   contributorSection: string;
+  uploadedAsRole?: UploadRoleLabel;
+  roleTier?: number;
+  helpfulCount?: number;
+  userHasVoted?: boolean;
   aiStatus: AiStatus;
   aiReview: AiReview | null;
   visibility?: NoteVisibility;

@@ -23,7 +23,7 @@ export function TeacherDashboard() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      fetchNotes({}, { forceRefresh: true, userId: user?.id }),
+      fetchNotes({ sort: "newest", limit: 200 }, { forceRefresh: true, userId: user?.id }),
       fetchSubjects(),
       fetchModuleDocuments(),
     ])

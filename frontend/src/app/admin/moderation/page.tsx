@@ -20,10 +20,12 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AdminShell } from "@/components/AdminShell";
 import EqualizerLoader from "@/components/EqualizerLoader";
 import { PdfPreviewModal } from "@/components/PdfPreviewModal";
+import { RoleBadge } from "@/components/RoleBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
 import {
   copyrightTakedownNote,
+  correctNoteRoleLabel,
   fetchModerationQueue,
   moderateNote,
   permanentDeleteAdminNote,
@@ -35,6 +37,7 @@ import type {
   ModerationQueueItem,
   NoteContribution,
   NoteReport,
+  UploadRoleLabel,
 } from "@/lib/subjects";
 import { cn, formatDate, formatFileSize } from "@/lib/utils";
 
@@ -45,6 +48,7 @@ type ActionDialog =
   | { kind: "resolve"; report: NoteReport; noteTopic: string; action: "resolve" | "dismiss" }
   | { kind: "takedown"; note: NoteContribution }
   | { kind: "delete"; note: NoteContribution }
+  | { kind: "role_label"; note: NoteContribution }
   | null;
 
 const REASON_LABELS: Record<string, string> = {
@@ -97,6 +101,7 @@ export default function AdminModerationPage() {
 
   const [dialog, setDialog] = useState<ActionDialog>(null);
   const [reasonInput, setReasonInput] = useState("");
+  const [roleLabelInput, setRoleLabelInput] = useState<UploadRoleLabel>("student");
   const [claimantName, setClaimantName] = useState("");
   const [claimantContact, setClaimantContact] = useState("");
   const [deleteStepChecked, setDeleteStepChecked] = useState(false);
@@ -136,6 +141,9 @@ export default function AdminModerationPage() {
   const openDialog = (next: ActionDialog) => {
     setDialog(next);
     setReasonInput("");
+    setRoleLabelInput(
+      next && next.kind === "role_label" ? next.note.uploadedAsRole || "student" : "student",
+    );
     setClaimantName("");
     setClaimantContact("");
     setDeleteStepChecked(false);
@@ -253,6 +261,23 @@ export default function AdminModerationPage() {
         return;
       }
       showToast("Copyright takedown applied. Note hidden and open reports resolved.", "success");
+      setDialog(null);
+      await loadQueue(view);
+      return;
+    }
+
+    if (dialog.kind === "role_label") {
+      setSubmitting(true);
+      const res = await correctNoteRoleLabel(dialog.note.id, {
+        uploadedAsRole: roleLabelInput,
+        reason: reasonInput.trim(),
+      });
+      setSubmitting(false);
+      if (!res.ok) {
+        setDialogError(res.error);
+        return;
+      }
+      showToast(`Upload role label updated to ${roleLabelInput}.`, "success");
       setDialog(null);
       await loadQueue(view);
       return;
@@ -414,6 +439,7 @@ export default function AdminModerationPage() {
                       onPreview={() => setPreviewNote(n)}
                       onModerate={(action) => openDialog({ kind: "moderate", note: n, action })}
                       onTakedown={() => openDialog({ kind: "takedown", note: n })}
+                      onCorrectRoleLabel={() => openDialog({ kind: "role_label", note: n })}
                       onDeleteForever={() => openDialog({ kind: "delete", note: n })}
                       onResolveReport={(report, action) =>
                         openDialog({ kind: "resolve", report, noteTopic: n.topic, action })
@@ -439,6 +465,7 @@ export default function AdminModerationPage() {
                           {n.subjectCode} · M{n.moduleNumber}
                         </span>
                         <VisibilityPill visibility={n.visibility} />
+                        <RoleBadge uploadedAsRole={n.uploadedAsRole} section={n.contributorSection} />
                         <StatusBadge status={n.aiStatus} />
                       </div>
                       <h3 className="mt-1.5 font-display text-base font-bold text-fg">{n.topic}</h3>
@@ -532,6 +559,13 @@ export default function AdminModerationPage() {
                     )}
                     <button
                       type="button"
+                      onClick={() => openDialog({ kind: "role_label", note: n })}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-semibold text-fg"
+                    >
+                      Edit Label
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => openDialog({ kind: "delete", note: n })}
                       className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-danger/40 bg-danger px-3 py-1.5 text-xs font-bold text-on-danger"
                     >
@@ -616,6 +650,7 @@ export default function AdminModerationPage() {
                     {dialog.kind === "resolve" &&
                       (dialog.action === "resolve" ? "Resolve Report" : "Dismiss Report")}
                     {dialog.kind === "takedown" && "Apply Copyright Takedown"}
+                    {dialog.kind === "role_label" && "Correct Upload Role Label"}
                     {dialog.kind === "delete" && "Permanently Delete Note & PDF"}
                   </h2>
                   <p className="mt-0.5 text-xs text-fg-muted">
@@ -706,6 +741,39 @@ export default function AdminModerationPage() {
                       onChange={(e) => setReasonInput(e.target.value)}
                       placeholder="Document why this report is resolved or dismissed…"
                       className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {dialog.kind === "role_label" && (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="role-label-select" className="mb-1 block text-xs font-bold text-fg">
+                      Upload Role Label
+                    </label>
+                    <select
+                      id="role-label-select"
+                      value={roleLabelInput}
+                      onChange={(e) => setRoleLabelInput(e.target.value as UploadRoleLabel)}
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                    >
+                      <option value="student">Student (no badge)</option>
+                      <option value="cr">CR (Section Representative)</option>
+                      <option value="faculty">Faculty</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="role-label-reason" className="mb-1 block text-xs font-bold text-fg">
+                      Reason <span className="font-normal text-fg-subtle">(optional)</span>
+                    </label>
+                    <input
+                      id="role-label-reason"
+                      type="text"
+                      value={reasonInput}
+                      onChange={(e) => setReasonInput(e.target.value)}
+                      placeholder="e.g. Verified official faculty handout"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg"
                     />
                   </div>
                 </div>
@@ -833,6 +901,8 @@ export default function AdminModerationPage() {
                     "Delete Forever"
                   ) : dialog.kind === "takedown" ? (
                     "Apply Takedown"
+                  ) : dialog.kind === "role_label" ? (
+                    "Save Label"
                   ) : dialog.kind === "resolve" ? (
                     dialog.action === "resolve" ? "Mark Resolved" : "Dismiss Report"
                   ) : dialog.action === "hide" ? (
@@ -859,6 +929,7 @@ function FragmentRow({
   onPreview,
   onModerate,
   onTakedown,
+  onCorrectRoleLabel,
   onDeleteForever,
   onResolveReport,
 }: {
@@ -868,6 +939,7 @@ function FragmentRow({
   onPreview: () => void;
   onModerate: (action: "hide" | "remove" | "restore") => void;
   onTakedown: () => void;
+  onCorrectRoleLabel: () => void;
   onDeleteForever: () => void;
   onResolveReport: (report: NoteReport, action: "resolve" | "dismiss") => void;
 }) {
@@ -880,6 +952,7 @@ function FragmentRow({
             <span className="rounded bg-primary-soft px-1.5 py-0.5 font-mono font-bold text-primary">
               {n.subjectCode} · M{n.moduleNumber}
             </span>
+            <RoleBadge uploadedAsRole={n.uploadedAsRole} section={n.contributorSection} />
             <StatusBadge status={n.aiStatus} />
           </div>
           <p className="mt-1 font-semibold text-fg">{n.topic}</p>
@@ -988,6 +1061,13 @@ function FragmentRow({
                 )}
               </>
             )}
+            <button
+              type="button"
+              onClick={onCorrectRoleLabel}
+              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-fg hover:bg-sunken"
+            >
+              Edit Label
+            </button>
             <button
               type="button"
               onClick={onDeleteForever}

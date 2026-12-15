@@ -7,6 +7,7 @@ import type { NoteContribution } from "@/lib/subjects";
 import { formatFileSize } from "@/lib/utils";
 import { useAuth } from "@/components/AuthContext";
 import EqualizerLoader from "@/components/EqualizerLoader";
+import { RoleBadge } from "@/components/RoleBadge";
 
 declare global {
   interface Window {
@@ -188,7 +189,10 @@ export function PdfPreviewModal({ note, onClose, adminPreview = false, onReport 
         className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border-strong bg-raised shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
           <div className="min-w-0 flex-1">
-            <h2 id="pdf-preview-title" className="truncate font-display text-base font-bold text-fg sm:text-lg">{note.topic}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="pdf-preview-title" className="truncate font-display text-base font-bold text-fg sm:text-lg">{note.topic}</h2>
+              <RoleBadge uploadedAsRole={note.uploadedAsRole} section={note.contributorSection} />
+            </div>
             <p className="truncate text-xs text-fg-muted">{note.fileName} ({formatFileSize(note.fileSizeBytes)}) · {note.subjectCode} Module {note.moduleNumber}</p>
           </div>
           <div className="flex items-center gap-2">
