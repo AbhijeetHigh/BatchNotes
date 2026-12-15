@@ -14,9 +14,11 @@ import {
   ShieldCheck,
   Sparkles,
   Flag,
+  ScrollText,
   Sun,
   Upload,
   User,
+  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -87,6 +89,8 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
           items: [
             { label: "Admin Console", href: "/admin", icon: ShieldCheck },
             { label: "Moderation", href: "/admin/moderation", icon: Flag },
+            { label: "Users", href: "/admin/users", icon: Users },
+            { label: "Audit Log", href: "/admin/audit", icon: ScrollText },
           ],
         },
       ]

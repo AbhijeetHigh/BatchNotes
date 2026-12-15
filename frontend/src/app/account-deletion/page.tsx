@@ -126,6 +126,7 @@ export default function AccountDeletionPage() {
               <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
                 <li>Your profile record (name, college email, Student ID, section, role, 18+ confirmation record, timestamps)</li>
                 <li>Every note contribution you created, extracted PDF/OCR text, and AI review outputs</li>
+                <li>Moderation reports you submitted and reports targeting notes you uploaded</li>
                 <li>All PDF files you uploaded from server disk or Hugging Face S3 object storage</li>
                 <li>Any faculty assignment entries and your creator/reviewer UID references on generated module documents</li>
                 <li>Your Firebase Authentication account for BatchNotes and browser caches on your signed-in device</li>
@@ -137,6 +138,7 @@ export default function AccountDeletionPage() {
               <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
                 <li>JSON backups you previously exported or screenshots/copies saved by other viewers</li>
                 <li>Concepts already merged into published multi-contributor module study guides</li>
+                <li>Non-PII security/moderation audit log timeline with user UID references pseudonymized using a one-way SHA-256 hash (<span className="font-mono text-fg">deleted:&lt;hash&gt;</span>)</li>
                 <li>Text or page images already sent to external AI/OCR providers (Gemini or OpenAI) when enabled</li>
                 <li>
                   Infrastructure database backups (retained up to <span className="font-mono text-fg">TODO_BACKUP_RETENTION</span>) and

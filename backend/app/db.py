@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 from pathlib import Path
 import secrets
@@ -56,6 +57,9 @@ class Database:
                     age_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
                     age_confirmed_at TEXT NOT NULL DEFAULT '',
                     policy_version_accepted TEXT NOT NULL DEFAULT '',
+                    suspended BOOLEAN NOT NULL DEFAULT FALSE,
+                    suspended_reason TEXT NOT NULL DEFAULT '',
+                    suspended_at TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )""",
@@ -65,6 +69,10 @@ class Database:
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed BOOLEAN NOT NULL DEFAULT FALSE",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed_at TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS policy_version_accepted TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS suspended BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS suspended_reason TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS suspended_at TEXT NOT NULL DEFAULT ''",
+                "CREATE INDEX IF NOT EXISTS idx_students_suspended ON students(suspended)",
                 """CREATE TABLE IF NOT EXISTS notes (
                     id TEXT PRIMARY KEY,
                     subject_id TEXT NOT NULL,
@@ -181,6 +189,9 @@ class Database:
                         age_confirmed INTEGER NOT NULL DEFAULT 0,
                         age_confirmed_at TEXT NOT NULL DEFAULT '',
                         policy_version_accepted TEXT NOT NULL DEFAULT '',
+                        suspended INTEGER NOT NULL DEFAULT 0,
+                        suspended_reason TEXT NOT NULL DEFAULT '',
+                        suspended_at TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
@@ -295,6 +306,13 @@ class Database:
                     conn.execute("ALTER TABLE students ADD COLUMN age_confirmed_at TEXT NOT NULL DEFAULT ''")
                 if "policy_version_accepted" not in columns:
                     conn.execute("ALTER TABLE students ADD COLUMN policy_version_accepted TEXT NOT NULL DEFAULT ''")
+                if "suspended" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0")
+                if "suspended_reason" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN suspended_reason TEXT NOT NULL DEFAULT ''")
+                if "suspended_at" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN suspended_at TEXT NOT NULL DEFAULT ''")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_students_suspended ON students(suspended)")
                 note_columns = {row["name"] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
                 if "visibility" not in note_columns:
                     conn.execute("ALTER TABLE notes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'visible'")
@@ -346,6 +364,9 @@ class Database:
             "ageConfirmed": bool(row["age_confirmed"]),
             "ageConfirmedAt": row["age_confirmed_at"],
             "policyVersionAccepted": row["policy_version_accepted"],
+            "suspended": bool(row["suspended"]),
+            "suspendedReason": row["suspended_reason"],
+            "suspendedAt": row["suspended_at"],
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }
@@ -437,6 +458,22 @@ class Database:
             (entry_id, admin_uid, action, target_type, target_id, reason.strip()[:500], created_at),
         )
         return entry_id
+
+    @staticmethod
+    def audit_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "adminUid": row["admin_uid"],
+            "action": row["action"],
+            "targetType": row["target_type"],
+            "targetId": row["target_id"],
+            "reason": row["reason"],
+            "createdAt": row["created_at"],
+        }
+
+    @staticmethod
+    def anonymize_user_reference(uid: str) -> str:
+        return f"deleted:{hashlib.sha256(uid.encode('utf-8')).hexdigest()[:12]}"
 
     def get_stats(self, user_id: str) -> dict:
         with self.connect() as conn:

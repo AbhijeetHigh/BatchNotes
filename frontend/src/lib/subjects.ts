@@ -165,6 +165,33 @@ export interface AdminStats {
   };
 }
 
+export interface AdminUserListItem {
+  id: string;
+  fullName: string;
+  role: "student" | "teacher";
+  studentId: string;
+  section: string;
+  suspended: boolean;
+  notesCount: number;
+  createdAt: string;
+}
+
+export interface AdminUserDetail extends StudentProfile {
+  suspended?: boolean;
+  suspendedReason?: string;
+  suspendedAt?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  adminUid: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  reason: string;
+  createdAt: string;
+}
+
 export interface NoteContribution {
   id: string;
   subjectId: string;

@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 const ADMIN_TABS = [
   { label: "Overview", href: "/admin" },
   { label: "Moderation", href: "/admin/moderation" },
+  { label: "Users", href: "/admin/users" },
+  { label: "Audit Log", href: "/admin/audit" },
 ];
 
 interface AdminShellProps {

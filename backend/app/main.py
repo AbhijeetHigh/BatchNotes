@@ -22,10 +22,12 @@ from .auth import (
     FirebaseVerifier,
     delete_firebase_user,
     extract_provider,
+    has_firebase_admin_config,
     has_firebase_delete_config,
     is_fresh_auth,
     needs_age_confirmation,
     needs_profile_completion,
+    set_firebase_user_disabled,
 )
 from .config import Settings
 from .db import Database
@@ -91,8 +93,14 @@ class TakedownNoteBody(BaseModel):
     reason: str = ""
 
 
+class SuspendUserBody(BaseModel):
+    action: str = ""
+    reason: str = ""
+
+
 privacy_logger = logging.getLogger("batchnotes.privacy")
 FirebaseDeleter = Callable[[Settings, str, str], Awaitable[None]]
+FirebaseDisabler = Callable[[Settings, str, bool], Awaitable[None]]
 
 
 class _SlidingWindowRateLimiter:
@@ -141,6 +149,7 @@ def create_app(
     settings: Settings | None = None,
     verifier: FirebaseVerifier | None = None,
     firebase_deleter: FirebaseDeleter | None = None,
+    firebase_disabler: FirebaseDisabler | None = None,
 ) -> FastAPI:
     cfg = settings or Settings.from_env()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -247,6 +256,11 @@ def create_app(
                 row = conn.execute("SELECT * FROM students WHERE id = ?", (uid,)).fetchone()
 
         if row:
+            if bool(row["suspended"]):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Your BatchNotes account has been suspended. Contact batchnotes maintainers if you believe this is an error.",
+                )
             account = db.student_row_to_dict(row)
             account["role"] = role
             if role == "teacher":
@@ -585,28 +599,27 @@ def create_app(
             "needsAgeConfirmation": False,
         }
 
-    @app.delete("/api/v1/account")
-    async def delete_account(request: Request) -> dict:
-        claims, user, raw_token = _authenticate_request(request, auto_provision_teacher=False)
-        fresh, err_status, err_msg = is_fresh_auth(claims, cfg.reauth_max_age_seconds)
-        if not fresh:
-            raise HTTPException(status_code=err_status, detail=err_msg)
-
-        uid = user["id"]
-        if not delete_rate_limiter.allow(uid):
-            raise HTTPException(
-                status_code=429,
-                detail="Too many account deletion requests. Please wait a minute before trying again.",
-            )
-
+    async def _execute_account_deletion(
+        uid: str,
+        *,
+        raw_token: str = "",
+        admin_actor_uid: str | None = None,
+    ) -> dict:
         deleter = firebase_deleter or delete_firebase_user
-        if firebase_deleter is None and not has_firebase_delete_config(cfg):
-            raise HTTPException(
-                status_code=503,
-                detail="Account deletion is not configured on the server.",
-            )
+        if firebase_deleter is None:
+            if admin_actor_uid is not None and not has_firebase_admin_config(cfg):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Firebase service-account credentials (FIREBASE_SERVICE_ACCOUNT_JSON) are required to delete another user account.",
+                )
+            if admin_actor_uid is None and not has_firebase_delete_config(cfg):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Account deletion is not configured on the server.",
+                )
 
         now = _now_iso()
+        anon_ref = db.anonymize_user_reference(uid)
         with db.connect() as conn:
             note_rows = conn.execute(
                 "SELECT id, storage_rel_path FROM notes WHERE contributor_id = ?",
@@ -630,6 +643,14 @@ def create_app(
                 WHERE generated_by = ? OR reviewed_by = ?
                 """,
                 (uid, uid, uid, uid),
+            )
+            conn.execute(
+                "UPDATE audit_log SET target_id = ? WHERE target_type = 'user' AND target_id = ?",
+                (anon_ref, uid),
+            )
+            conn.execute(
+                "UPDATE audit_log SET admin_uid = ? WHERE admin_uid = ?",
+                (anon_ref, uid),
             )
 
         existing_jobs = {
@@ -694,9 +715,19 @@ def create_app(
 
         with db.connect() as conn:
             conn.execute("DELETE FROM students WHERE id = ?", (uid,))
+            if admin_actor_uid:
+                db.write_audit_log(
+                    conn,
+                    admin_actor_uid,
+                    "user_deleted_by_admin",
+                    "user",
+                    anon_ref,
+                    reason=f"Deleted user via account deletion pipeline (notes={len(note_rows)}, files={deleted_files_count})",
+                    created_at=now,
+                )
 
         try:
-            await deleter(cfg, uid, raw_token)
+            await deleter(cfg, uid, "" if admin_actor_uid else raw_token)
         except FirebaseDeletionConfigError as exc:
             privacy_logger.error("account_deletion outcome=firebase_config_error")
             raise HTTPException(status_code=503, detail=str(exc))
@@ -720,6 +751,256 @@ def create_app(
             "deleted": True,
             "deletedNotesCount": len(note_rows),
             "deletedFilesCount": deleted_files_count,
+        }
+
+    @app.delete("/api/v1/account")
+    async def delete_account(request: Request) -> dict:
+        claims, user, raw_token = _authenticate_request(request, auto_provision_teacher=False)
+        fresh, err_status, err_msg = is_fresh_auth(claims, cfg.reauth_max_age_seconds)
+        if not fresh:
+            raise HTTPException(status_code=err_status, detail=err_msg)
+
+        uid = user["id"]
+        if not delete_rate_limiter.allow(uid):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many account deletion requests. Please wait a minute before trying again.",
+            )
+        return await _execute_account_deletion(uid, raw_token=raw_token)
+
+    @app.get("/api/v1/admin/users")
+    async def admin_list_users(
+        q: str = Query(default=""),
+        status: str = Query(default="all"),
+        page: int = Query(default=1, ge=1),
+        limit: int = Query(default=20, ge=1, le=100),
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        status_filter = status.strip().lower() or "all"
+        if status_filter not in ("all", "active", "suspended"):
+            raise HTTPException(status_code=400, detail="status must be one of: all, active, suspended.")
+
+        clauses: list[str] = []
+        args: list[object] = []
+        search_term = q.strip().lower()
+        if search_term:
+            like = f"%{search_term}%"
+            clauses.append("(LOWER(s.full_name) LIKE ? OR LOWER(s.student_id) LIKE ? OR LOWER(s.email) LIKE ? OR LOWER(s.id) LIKE ?)")
+            args.extend([like, like, like, like])
+        if status_filter == "active":
+            clauses.append("NOT s.suspended" if db.backend == "postgresql" else "s.suspended = 0")
+        elif status_filter == "suspended":
+            clauses.append("s.suspended" if db.backend == "postgresql" else "s.suspended = 1")
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        offset = (page - 1) * limit
+
+        with db.connect() as conn:
+            total = int(
+                conn.execute(f"SELECT COUNT(*) AS cnt FROM students s {where_sql}", args).fetchone()["cnt"]
+            )
+            rows = conn.execute(
+                f"""
+                SELECT
+                    s.id, s.full_name, s.role, s.student_id, s.section,
+                    s.suspended, s.created_at,
+                    COUNT(n.id) AS notes_count
+                FROM students s
+                LEFT JOIN notes n ON n.contributor_id = s.id
+                {where_sql}
+                GROUP BY s.id, s.full_name, s.role, s.student_id, s.section, s.suspended, s.created_at
+                ORDER BY s.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*args, limit, offset],
+            ).fetchall()
+
+        total_pages = max(1, (total + limit - 1) // limit)
+        items = [
+            {
+                "id": row["id"],
+                "fullName": row["full_name"],
+                "role": row["role"],
+                "studentId": row["student_id"],
+                "section": row["section"],
+                "suspended": bool(row["suspended"]),
+                "notesCount": int(row["notes_count"]),
+                "createdAt": row["created_at"],
+            }
+            for row in rows
+        ]
+        return {
+            "ok": True,
+            "items": items,
+            "total": total,
+            "page": page,
+            "pageSize": limit,
+            "totalPages": total_pages,
+        }
+
+    @app.get("/api/v1/admin/users/{user_id}")
+    async def admin_get_user_detail(
+        user_id: str,
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        now = _now_iso()
+        with db.connect() as conn:
+            user_row = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
+            if not user_row:
+                raise HTTPException(status_code=404, detail="User account not found.")
+            note_rows = conn.execute(
+                "SELECT * FROM notes WHERE contributor_id = ? ORDER BY created_at DESC",
+                (user_id,),
+            ).fetchall()
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                "user_detail_view",
+                "user",
+                user_id,
+                reason="Viewed user account detail",
+                created_at=now,
+            )
+
+        return {
+            "ok": True,
+            "user": db.student_row_to_dict(user_row),
+            "notes": [db.note_row_to_dict(r, include_extracted_text=False) for r in note_rows],
+        }
+
+    @app.post("/api/v1/admin/users/{user_id}/suspend")
+    async def admin_suspend_user(
+        user_id: str,
+        request: Request,
+        body: SuspendUserBody,
+    ) -> dict:
+        action = body.action.strip().lower()
+        if action not in ("suspend", "unsuspend"):
+            raise HTTPException(status_code=400, detail="action must be one of: suspend, unsuspend.")
+
+        admin_user = require_fresh_admin(request) if action == "suspend" else require_admin(request)
+        if user_id == admin_user["id"]:
+            raise HTTPException(status_code=400, detail="You cannot suspend or unsuspend your own active admin account.")
+
+        reason = body.reason.strip()[:300]
+        if action == "suspend" and len(reason) < 3:
+            raise HTTPException(status_code=400, detail="Enter a suspension reason (at least 3 characters).")
+
+        with db.connect() as conn:
+            target_row = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
+        if not target_row:
+            raise HTTPException(status_code=404, detail="User account not found.")
+
+        should_disable = action == "suspend"
+        disabler = firebase_disabler or set_firebase_user_disabled
+        try:
+            await disabler(cfg, user_id, should_disable)
+        except FirebaseDeletionConfigError as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+        except FirebaseDeletionError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Could not update Firebase account status. No database suspension state was changed.",
+            ) from exc
+
+        now = _now_iso()
+        stored_reason = reason if should_disable else ""
+        stored_at = now if should_disable else ""
+        audit_reason = reason if should_disable else "Account unsuspended"
+
+        with db.connect() as conn:
+            conn.execute(
+                """
+                UPDATE students
+                SET suspended = ?, suspended_reason = ?, suspended_at = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (should_disable, stored_reason, stored_at, now, user_id),
+            )
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                f"user_{action}",
+                "user",
+                user_id,
+                reason=audit_reason[:200],
+                created_at=now,
+            )
+            updated = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
+
+        return {"ok": True, "user": db.student_row_to_dict(updated)}
+
+    @app.delete("/api/v1/admin/users/{user_id}")
+    async def admin_delete_user(
+        user_id: str,
+        confirm: str = Query(default=""),
+        admin_user: dict = Depends(require_fresh_admin),
+    ) -> dict:
+        if confirm != "PERMANENT_DELETE":
+            raise HTTPException(
+                status_code=400,
+                detail="Explicit confirmation (?confirm=PERMANENT_DELETE) is required to delete a user account.",
+            )
+        if user_id == admin_user["id"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot delete your own active admin account from user management; use My Profile if intended.",
+            )
+
+        with db.connect() as conn:
+            existing = conn.execute("SELECT id FROM students WHERE id = ?", (user_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="User account not found.")
+
+        return await _execute_account_deletion(user_id, admin_actor_uid=admin_user["id"])
+
+    @app.get("/api/v1/admin/audit")
+    async def admin_list_audit_log(
+        page: int = Query(default=1, ge=1),
+        limit: int = Query(default=25, ge=1, le=100),
+        action: str = Query(default=""),
+        targetType: str = Query(default=""),
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        clauses: list[str] = []
+        args: list[object] = []
+        action_filter = action.strip()
+        target_filter = targetType.strip()
+        if action_filter:
+            clauses.append("action = ?")
+            args.append(action_filter)
+        if target_filter:
+            clauses.append("target_type = ?")
+            args.append(target_filter)
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        offset = (page - 1) * limit
+
+        with db.connect() as conn:
+            total = int(
+                conn.execute(f"SELECT COUNT(*) AS cnt FROM audit_log {where_sql}", args).fetchone()["cnt"]
+            )
+            rows = conn.execute(
+                f"SELECT * FROM audit_log {where_sql} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                [*args, limit, offset],
+            ).fetchall()
+            action_rows = conn.execute("SELECT DISTINCT action FROM audit_log ORDER BY action ASC").fetchall()
+            target_rows = conn.execute("SELECT DISTINCT target_type FROM audit_log ORDER BY target_type ASC").fetchall()
+
+        total_pages = max(1, (total + limit - 1) // limit)
+        return {
+            "ok": True,
+            "items": [db.audit_row_to_dict(r) for r in rows],
+            "total": total,
+            "page": page,
+            "pageSize": limit,
+            "totalPages": total_pages,
+            "filters": {
+                "actions": [r["action"] for r in action_rows if r["action"]],
+                "targetTypes": [r["target_type"] for r in target_rows if r["target_type"]],
+            },
         }
 
     @app.get("/api/v1/notes/stats")

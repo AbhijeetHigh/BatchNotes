@@ -2,6 +2,9 @@ import { auth } from "./firebase";
 import {
   MAKAUT_2026_FALLBACK,
   type AdminStats,
+  type AdminUserDetail,
+  type AdminUserListItem,
+  type AuditLogEntry,
   type ModerationQueueCounts,
   type ModerationQueueItem,
   type ModuleDocument,
@@ -316,6 +319,82 @@ export async function fetchAdminStats() {
     cacheTtlSeconds: number;
     stats: AdminStats;
   }>("/admin/stats");
+}
+
+export async function fetchAdminUsers(params?: {
+  q?: string;
+  status?: "all" | "active" | "suspended";
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.q?.trim()) qs.set("q", params.q.trim());
+  if (params?.status && params.status !== "all") qs.set("status", params.status);
+  qs.set("page", String(params?.page ?? 1));
+  qs.set("limit", String(params?.limit ?? 20));
+  return apiRequest<{
+    items: AdminUserListItem[];
+    total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }>(`/admin/users?${qs.toString()}`);
+}
+
+export async function fetchAdminUserDetail(userId: string) {
+  return apiRequest<{
+    user: AdminUserDetail;
+    notes: NoteContribution[];
+  }>(`/admin/users/${encodeURIComponent(userId)}`);
+}
+
+export async function suspendAdminUser(
+  userId: string,
+  payload: { action: "suspend" | "unsuspend"; reason: string },
+) {
+  return apiRequest<{ user: AdminUserDetail }>(
+    `/admin/users/${encodeURIComponent(userId)}/suspend`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function deleteAdminUser(userId: string) {
+  const res = await apiRequest<{
+    deleted: boolean;
+    deletedNotesCount: number;
+    deletedFilesCount: number;
+  }>(`/admin/users/${encodeURIComponent(userId)}?confirm=PERMANENT_DELETE`, {
+    method: "DELETE",
+  });
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
+export async function fetchAdminAuditLog(params?: {
+  page?: number;
+  limit?: number;
+  action?: string;
+  targetType?: string;
+}) {
+  const qs = new URLSearchParams();
+  qs.set("page", String(params?.page ?? 1));
+  qs.set("limit", String(params?.limit ?? 25));
+  if (params?.action?.trim()) qs.set("action", params.action.trim());
+  if (params?.targetType?.trim()) qs.set("targetType", params.targetType.trim());
+  return apiRequest<{
+    items: AuditLogEntry[];
+    total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+    filters: {
+      actions: string[];
+      targetTypes: string[];
+    };
+  }>(`/admin/audit?${qs.toString()}`);
 }
 
 export async function saveProfile(payload: {

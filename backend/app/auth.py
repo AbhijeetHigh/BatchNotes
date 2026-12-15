@@ -154,6 +154,10 @@ def has_firebase_delete_config(cfg: Settings) -> bool:
     return bool(cfg.firebase_service_account_json or cfg.firebase_web_api_key)
 
 
+def has_firebase_admin_config(cfg: Settings) -> bool:
+    return bool(cfg.firebase_service_account_json)
+
+
 def _extract_identity_toolkit_error(resp: httpx.Response) -> str:
     try:
         payload = resp.json()
@@ -203,10 +207,56 @@ async def _fetch_service_account_access_token(
     return access_token
 
 
+async def _service_account_session(
+    cfg: Settings,
+    client: httpx.AsyncClient,
+) -> tuple[str, str]:
+    try:
+        service_account = json.loads(cfg.firebase_service_account_json)
+    except json.JSONDecodeError as exc:
+        raise FirebaseDeletionConfigError("FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON.") from exc
+    if not isinstance(service_account, dict):
+        raise FirebaseDeletionConfigError("FIREBASE_SERVICE_ACCOUNT_JSON must be a JSON object.")
+
+    project_id = cfg.firebase_project_id or str(service_account.get("project_id") or "").strip()
+    if not project_id:
+        raise FirebaseDeletionConfigError("Firebase project ID is missing for Firebase admin API access.")
+
+    access_token = await _fetch_service_account_access_token(client, service_account)
+    return project_id, access_token
+
+
+async def set_firebase_user_disabled(
+    cfg: Settings,
+    uid: str,
+    disabled: bool,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> None:
+    """Disable or enable a Firebase Auth user via Identity Toolkit Admin REST."""
+    if not has_firebase_admin_config(cfg):
+        raise FirebaseDeletionConfigError(
+            "Firebase service-account credentials (FIREBASE_SERVICE_ACCOUNT_JSON) are required to disable or enable accounts."
+        )
+
+    async with httpx.AsyncClient(timeout=20.0, transport=transport) as client:
+        project_id, access_token = await _service_account_session(cfg, client)
+        resp = await client.post(
+            f"https://identitytoolkit.googleapis.com/v1/projects/{project_id}/accounts:update",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"localId": uid, "disableUser": disabled},
+        )
+        if resp.is_success:
+            return
+        err_msg = _extract_identity_toolkit_error(resp)
+        if "USER_NOT_FOUND" in err_msg or resp.status_code == 404:
+            raise FirebaseDeletionError(404, "Firebase user account was not found.")
+        raise FirebaseDeletionError(502, f"Firebase user update failed ({err_msg or resp.status_code}).")
+
+
 async def delete_firebase_user(
     cfg: Settings,
     uid: str,
-    raw_id_token: str,
+    raw_id_token: str = "",
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Delete the Firebase Auth user via service-account Admin REST or user idToken REST."""
@@ -217,18 +267,7 @@ async def delete_firebase_user(
 
     async with httpx.AsyncClient(timeout=20.0, transport=transport) as client:
         if cfg.firebase_service_account_json:
-            try:
-                service_account = json.loads(cfg.firebase_service_account_json)
-            except json.JSONDecodeError as exc:
-                raise FirebaseDeletionConfigError("FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON.") from exc
-            if not isinstance(service_account, dict):
-                raise FirebaseDeletionConfigError("FIREBASE_SERVICE_ACCOUNT_JSON must be a JSON object.")
-
-            project_id = cfg.firebase_project_id or str(service_account.get("project_id") or "").strip()
-            if not project_id:
-                raise FirebaseDeletionConfigError("Firebase project ID is missing for account deletion.")
-
-            access_token = await _fetch_service_account_access_token(client, service_account)
+            project_id, access_token = await _service_account_session(cfg, client)
             resp = await client.post(
                 f"https://identitytoolkit.googleapis.com/v1/projects/{project_id}/accounts:delete",
                 headers={"Authorization": f"Bearer {access_token}"},

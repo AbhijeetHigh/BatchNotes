@@ -50,6 +50,11 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
         detail:
           "Browser theme preference (localStorage key batchnotes_theme), short-lived client caches (sessionStorage keys for notes, stats, and subjects), Firebase Web SDK session tokens, and standard HTTP request headers/IP addresses handled transiently by web/API hosting and CDN infrastructure.",
       },
+      {
+        label: "Content Moderation Reports, Suspension Flags & Admin Audit Logs",
+        detail:
+          "When users flag notes, we store report records (reporter UID, target note ID, reason category such as copyright/spam, optional details, and resolution notes/resolver UID). For moderation and safety actions, notes track visibility state (visible, hidden, removed) and hidden_reason (including copyright takedown claimant name, contact, and summary when submitted); user accounts track suspended status, suspension reason, and timestamp. Every admin moderation, takedown, suspension, user-detail view, and deletion event writes a non-PII accountability entry (action, admin UID, target type/ID, short summary, timestamp) to audit_log.",
+      },
     ],
   },
   {
@@ -116,7 +121,12 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Google Firebase Authentication",
         detail:
-          "Provides Google OAuth login and signs Firebase ID tokens. The backend downloads Google public X.509 certificates to verify ID tokens and calls Firebase Identity Toolkit APIs during account deletion.",
+          "Provides Google OAuth login and signs Firebase ID tokens. The backend downloads Google public X.509 certificates to verify ID tokens and calls Firebase Identity Toolkit Admin APIs (accounts:update for account suspension/re-enablement and accounts:delete during account removal).",
+      },
+      {
+        label: "Allowlisted Platform Operators (ADMIN_UIDS)",
+        detail:
+          "Designated administrators verified via Firebase ID tokens and a server-side UID allowlist may inspect reported notes, view user details on an audited basis, apply moderation/takedown or suspension actions, and view aggregate usage analytics and non-PII audit logs.",
       },
       {
         label: "Render (Backend API Hosting)",
@@ -182,9 +192,14 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     title: "6. Data Retention, Backups & Non-Recallable Data",
     paragraphs: [
       "We retain your profile, 18+ consent record, uploaded notes, PDFs, and linked AI review data for as long as your BatchNotes account remains active, or until you delete individual contributions or your entire account.",
-      "When you delete your account, your profile record, uploaded note rows (including AI review JSON), uploaded PDFs in object storage/disk, faculty assignment rows, and Firebase Auth login are removed. If object-storage deletion temporarily fails, a transient cleanup record (storage_cleanup_jobs) retains only the user UID and storage path until the retry finishes, and the account is not marked deleted until stored files are deleted.",
+      "When you delete your account (either self-service or via admin deletion using the same pipeline), your profile record, uploaded note rows (including AI review JSON), uploaded PDFs in object storage/disk, faculty assignment rows, moderation reports you filed or reports targeting your deleted notes, and Firebase Auth login are removed. If object-storage deletion temporarily fails, a transient cleanup record (storage_cleanup_jobs) retains only the user UID and storage path until the retry finishes, and the account is not marked deleted until stored files are deleted.",
     ],
     bullets: [
+      {
+        label: "Moderation Audit Trail & Copyright Takedowns",
+        detail:
+          "To preserve accountability, non-PII audit_log entries are retained for TODO_AUDIT_RETENTION, and any direct reference to a deleted user's UID in audit_log is replaced with a one-way SHA-256 pseudonym (deleted:<hash>) upon account deletion. Records for copyright takedowns or legal notices in hidden_reason (before permanent deletion) are retained per TODO_TAKEDOWN_RETENTION.",
+      },
       {
         label: "Infrastructure Backups & Server Logs",
         detail:
@@ -265,6 +280,11 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
           "Only the original contributor can modify or delete a note (HTTP 403 otherwise). Account deletion ignores client-supplied IDs, requires fresh re-authentication within 5 minutes (auth_time check), and is rate-limited.",
       },
       {
+        label: "Admin Access & Destructive Operation Guards",
+        detail:
+          "Administrative routes enforce an explicit server-side UID allowlist (ADMIN_UIDS) before handling requests, block suspended accounts across all authenticated endpoints while disabling their Firebase login, log admin actions and user-detail views without exposing passwords or tokens, and require a recent sign-in within 30 minutes for destructive admin actions.",
+      },
+      {
         label: "File Upload & Viewer Controls",
         detail:
           "Uploads enforce .pdf extension + %PDF- header validation, a 25 MB limit, path-traversal checks, and sanitized filenames. Previews render onto HTML5 canvas with dynamic Student ID/email watermarks and private no-store cache headers (note: screenshots and physical camera capture cannot be blocked by browsers).",
@@ -300,6 +320,7 @@ export const POLICY_PLACEHOLDERS: PolicyPlaceholder[] = [
   { token: "TODO_BACKUP_RETENTION", meaning: "Actual snapshot retention window of Render / PostgreSQL / object storage backups" },
   { token: "TODO_LOG_RETENTION", meaning: "Actual retention window for Render HTTP and server runtime logs" },
   { token: "TODO_DELETION_RESPONSE_DAYS", meaning: "Response SLA (e.g. 7 business days) for manual email deletion requests" },
+  { token: "TODO_AUDIT_RETENTION / TODO_TAKEDOWN_RETENTION", meaning: "Retention period for non-PII admin audit_log entries and copyright claimant takedown records" },
   { token: "TODO_POSTGRES_PROVIDER", meaning: "Managed PostgreSQL vendor name (if DATABASE_URL is enabled in production)" },
   { token: "TODO_FIREBASE_REGION / TODO_HOSTING_REGION / TODO_DATABASE_REGION", meaning: "Exact cloud deployment regions configured in Firebase, Render, PostgreSQL, and S3" },
   { token: "TODO_POLICY_NOTICE_METHOD / TODO_VERIFY", meaning: "Verify deployment host (Vercel vs static export) and notice channel for policy updates" },
