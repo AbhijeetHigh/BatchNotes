@@ -1,6 +1,8 @@
 import { auth } from "./firebase";
 import {
   MAKAUT_2026_FALLBACK,
+  type AdminRoleCandidate,
+  type AdminRoleEntry,
   type AdminStats,
   type AdminUserDetail,
   type AdminUserFlagItem,
@@ -476,6 +478,38 @@ export async function resolveAdminUserFlag(
       }),
     },
   );
+}
+
+export async function fetchAdminRoles(includeInactive = false) {
+  return apiRequest<{ items: AdminRoleEntry[] }>(
+    `/admin/roles${includeInactive ? "?includeInactive=true" : ""}`,
+  );
+}
+
+export async function searchRoleCandidates(q = "") {
+  const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  return apiRequest<{ items: AdminRoleCandidate[] }>(`/admin/roles/candidates${qs}`);
+}
+
+export async function grantAdminRole(payload: {
+  userId: string;
+  role: "cr" | "faculty";
+  scopeType: "section" | "subject" | "global";
+  scopeValue: string;
+  expiresAt?: string;
+  reason?: string;
+}) {
+  return apiRequest<{ role: AdminRoleEntry }>("/admin/roles/grant", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function revokeAdminRole(payload: { userId: string; reason?: string }) {
+  return apiRequest<{ revoked: boolean }>("/admin/roles/revoke", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchAdminAuditLog(params?: {

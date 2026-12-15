@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import asyncio
 import json
 import logging
@@ -1368,12 +1368,14 @@ def create_app(
         admin_user: dict = Depends(require_admin),
     ) -> dict:
         authorize(admin_user, "role:list")
-        now = _now_iso()
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat().replace("+00:00", "Z")
+        soon_cutoff = (now_dt + timedelta(days=7)).isoformat().replace("+00:00", "Z")
         with db.connect() as conn:
             if includeInactive:
                 rows = conn.execute(
                     """
-                    SELECT r.*, s.full_name, s.student_id, s.section
+                    SELECT r.*, s.full_name, s.email, s.student_id, s.section
                     FROM user_roles r
                     LEFT JOIN students s ON s.id = r.user_id
                     ORDER BY r.granted_at DESC
@@ -1382,7 +1384,7 @@ def create_app(
             else:
                 rows = conn.execute(
                     """
-                    SELECT r.*, s.full_name, s.student_id, s.section
+                    SELECT r.*, s.full_name, s.email, s.student_id, s.section
                     FROM user_roles r
                     LEFT JOIN students s ON s.id = r.user_id
                     WHERE r.revoked_at = '' AND (r.expires_at = '' OR r.expires_at > ?)
@@ -1395,9 +1397,73 @@ def create_app(
         for row in rows:
             entry = db.user_role_row_to_dict(row)
             entry["fullName"] = row["full_name"] or ""
+            entry["email"] = row["email"] or ""
             entry["studentId"] = row["student_id"] or ""
             entry["userSection"] = row["section"] or ""
+            exp = entry.get("expiresAt") or ""
+            entry["expiringSoon"] = bool(
+                not entry.get("revokedAt") and exp and now < exp <= soon_cutoff
+            )
             items.append(entry)
+        return {"ok": True, "items": items}
+
+    @app.get("/api/v1/admin/roles/candidates")
+    async def admin_search_role_candidates(
+        q: str = Query(default=""),
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        authorize(admin_user, "role:list")
+        search = q.strip()
+        now = _now_iso()
+        with db.connect() as conn:
+            if search:
+                rows = conn.execute(
+                    """
+                    SELECT id, full_name, email, student_id, section, role, suspended, provider
+                    FROM students
+                    WHERE LOWER(full_name) LIKE LOWER(?)
+                    ORDER BY full_name ASC
+                    LIMIT 15
+                    """,
+                    (f"%{search}%",),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, full_name, email, student_id, section, role, suspended, provider
+                    FROM students
+                    ORDER BY created_at DESC
+                    LIMIT 15
+                    """
+                ).fetchall()
+            active_roles = {
+                r["user_id"]: r["role"]
+                for r in conn.execute(
+                    """
+                    SELECT user_id, role FROM user_roles
+                    WHERE revoked_at = '' AND (expires_at = '' OR expires_at > ?)
+                    """,
+                    (now,),
+                ).fetchall()
+            }
+
+        items = []
+        for row in rows:
+            uid_val = row["id"]
+            env_super = is_env_super_admin(cfg, uid_val, row["email"], True, row["provider"] or "google.com")
+            items.append(
+                {
+                    "id": uid_val,
+                    "fullName": row["full_name"] or "",
+                    "email": row["email"] or "",
+                    "studentId": row["student_id"] or "",
+                    "section": row["section"] or "",
+                    "role": "super_admin" if env_super else (active_roles.get(uid_val) or row["role"] or "student"),
+                    "suspended": bool(row["suspended"]),
+                    "isEnvSuperAdmin": env_super,
+                    "activeRole": active_roles.get(uid_val, ""),
+                }
+            )
         return {"ok": True, "items": items}
 
     @app.post("/api/v1/admin/roles/grant")

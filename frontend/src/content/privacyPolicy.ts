@@ -52,9 +52,9 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
           "Browser theme preference (localStorage key batchnotes_theme), short-lived client caches (sessionStorage keys for notes, stats, and subjects), Firebase Web SDK session tokens, and standard HTTP request headers/IP addresses handled transiently by web/API hosting and CDN infrastructure.",
       },
       {
-        label: "Content Moderation Reports, Suspension Flags & Admin Audit Logs",
+        label: "Moderation Reports, Contests, Faculty Flags, Suspension & Audit Logs",
         detail:
-          "When users flag notes, we store report records (reporter UID, target note ID, reason category such as copyright/spam, optional details, and resolution notes/resolver UID). For moderation and safety actions, notes track visibility state (visible, hidden, removed) and hidden_reason (including copyright takedown claimant name, contact, and summary when submitted); user accounts track suspended status, suspension reason, and timestamp. Every admin moderation, takedown, suspension, user-detail view, and deletion event writes a non-PII accountability entry (action, admin UID, target type/ID, short summary, timestamp) to audit_log.",
+          "When users flag notes, we store report records (reporter UID, target note ID, reason category such as copyright/spam, optional details, CR verification status/reason, and resolution notes/resolver UID). Uploaders may submit appeal reasons (note_contests), and faculty may escalate users to super admins (user_flags). Notes track visibility state (visible, hidden, removed), soft_deleted_at cooling-off timestamp, and hidden_reason; user accounts track suspended status, suspension reason, and timestamp. Every privileged action and super-admin user-detail view writes an entry (actor_user_id, actor_role, action, target type/ID, scope, short summary, timestamp) to audit_log.",
       },
     ],
   },
@@ -193,7 +193,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
     title: "6. Data Retention, Backups & Non-Recallable Data",
     paragraphs: [
       `We retain your profile, minimum-age (${formatMinimumAgeLabel()}) consent record, uploaded notes, PDFs, and linked AI review data for as long as your BatchNotes account remains active, or until you delete individual contributions or your entire account.`,
-      "When you delete your account (either self-service or via admin deletion using the same pipeline), your profile record, uploaded note rows (including AI review JSON), uploaded PDFs in object storage/disk, faculty assignment rows, moderation reports you filed or reports targeting your deleted notes, and Firebase Auth login are removed. If object-storage deletion temporarily fails, a transient cleanup record (storage_cleanup_jobs) retains only the user UID and storage path until the retry finishes, and the account is not marked deleted until stored files are deleted.",
+      "When you delete your account (either self-service or via super-admin deletion using the same pipeline), your profile record, active/historical user_roles rows (while prior granted_by references are pseudonymized), uploaded note rows (including AI review JSON), uploaded PDFs in object storage/disk, faculty assignment rows, user_flags rows, moderation reports and note_contests you filed or targeting your deleted notes, and Firebase Auth login are removed. If object-storage deletion temporarily fails, a transient cleanup record (storage_cleanup_jobs) retains only the user UID and storage path until the retry finishes, and the account is not marked deleted until stored files are deleted.",
     ],
     bullets: [
       {
@@ -326,7 +326,7 @@ export const POLICY_PLACEHOLDERS: PolicyPlaceholder[] = [
   { token: "TODO_BACKUP_RETENTION", meaning: "Actual snapshot retention window of Render / PostgreSQL / object storage backups" },
   { token: "TODO_LOG_RETENTION", meaning: "Actual retention window for Render HTTP and server runtime logs" },
   { token: "TODO_DELETION_RESPONSE_DAYS", meaning: "Response SLA (e.g. 7 business days) for manual email deletion requests" },
-  { token: "TODO_AUDIT_RETENTION / TODO_TAKEDOWN_RETENTION", meaning: "Retention period for non-PII admin audit_log entries and copyright claimant takedown records" },
+  { token: "TODO_AUDIT_RETENTION / TODO_TAKEDOWN_RETENTION / TODO_USER_FLAG_RETENTION", meaning: "Retention period for non-PII admin audit_log entries, copyright claimant takedown records, and resolved user_flags" },
   { token: "TODO_POSTGRES_PROVIDER", meaning: "Managed PostgreSQL vendor name (if DATABASE_URL is enabled in production)" },
   { token: "TODO_FIREBASE_REGION / TODO_HOSTING_REGION / TODO_DATABASE_REGION", meaning: "Exact cloud deployment regions configured in Firebase, Render, PostgreSQL, and S3" },
   { token: "TODO_POLICY_NOTICE_METHOD / TODO_VERIFY", meaning: "Verify deployment host (Vercel vs static export) and notice channel for policy updates" },

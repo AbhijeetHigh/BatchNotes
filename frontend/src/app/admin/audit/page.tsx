@@ -149,7 +149,8 @@ export default function AdminAuditPage() {
                   <th className="px-4 py-3">Timestamp</th>
                   <th className="px-4 py-3">Action</th>
                   <th className="px-4 py-3">Target</th>
-                  <th className="px-4 py-3">Admin UID</th>
+                  <th className="px-4 py-3">Actor / Role</th>
+                  <th className="px-4 py-3">Scope</th>
                   <th className="px-4 py-3">Reason / Summary</th>
                 </tr>
               </thead>
@@ -176,7 +177,15 @@ export default function AdminAuditPage() {
                       <td className="px-4 py-3 font-mono text-fg">
                         <span className="text-fg-subtle">{entry.targetType}:</span> {entry.targetId}
                       </td>
-                      <td className="px-4 py-3 font-mono text-fg-muted">{entry.adminUid}</td>
+                      <td className="px-4 py-3 font-mono text-fg-muted">
+                        <div>{entry.actorUserId || entry.adminUid}</div>
+                        {entry.actorRole && (
+                          <span className="inline-block rounded bg-sunken px-1.5 py-0.5 text-[10px] font-bold uppercase text-fg-subtle">
+                            {entry.actorRole}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-fg-muted">{entry.scope || "—"}</td>
                       <td className="px-4 py-3 text-fg-muted">{entry.reason || "—"}</td>
                     </tr>
                   );
@@ -198,7 +207,11 @@ export default function AdminAuditPage() {
                 <p className="font-mono text-fg">
                   <span className="text-fg-subtle">{entry.targetType}:</span> {entry.targetId}
                 </p>
-                <p className="font-mono text-[11px] text-fg-muted">Admin: {entry.adminUid}</p>
+                <p className="font-mono text-[11px] text-fg-muted">
+                  Actor: {entry.actorUserId || entry.adminUid}
+                  {entry.actorRole ? ` (${entry.actorRole})` : ""}
+                  {entry.scope ? ` · Scope: ${entry.scope}` : ""}
+                </p>
                 {entry.reason && <p className="text-fg-muted">{entry.reason}</p>}
               </article>
             ))}

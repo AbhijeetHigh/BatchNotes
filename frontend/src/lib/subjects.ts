@@ -262,11 +262,43 @@ export interface AdminUserFlagItem {
 export interface AuditLogEntry {
   id: string;
   adminUid: string;
+  actorUserId?: string;
+  actorRole?: string;
+  scope?: string;
   action: string;
   targetType: string;
   targetId: string;
   reason: string;
   createdAt: string;
+}
+
+export interface AdminRoleEntry {
+  id: string;
+  userId: string;
+  role: "cr" | "faculty" | "super_admin";
+  scopeType: "section" | "subject" | "global";
+  scopeValue: string;
+  grantedBy: string;
+  grantedAt: string;
+  expiresAt: string;
+  revokedAt: string;
+  fullName: string;
+  email: string;
+  studentId: string;
+  userSection: string;
+  expiringSoon?: boolean;
+}
+
+export interface AdminRoleCandidate {
+  id: string;
+  fullName: string;
+  email: string;
+  studentId: string;
+  section: string;
+  role: UserRole;
+  suspended: boolean;
+  isEnvSuperAdmin: boolean;
+  activeRole: string;
 }
 
 export interface NoteContribution {
