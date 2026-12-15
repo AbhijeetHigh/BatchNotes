@@ -843,6 +843,7 @@ export async function fetchScopedModerationQueue(
     view: string;
     role: string;
     counts: ModerationQueueCounts;
+    hardDeleteCooloffHours?: number;
     items: ModerationQueueItem[];
   }>(`/moderation/queue?view=${encodeURIComponent(view)}`);
 }
@@ -915,10 +916,31 @@ export async function reviewNoteContest(
   return res;
 }
 
+export async function permanentDeleteScopedNote(
+  noteId: string,
+  payload: {
+    confirm: "PERMANENT_DELETE";
+    reason: string;
+    reasonCategory: "standard" | "copyright_illegal";
+    secondConfirm?: string;
+  },
+) {
+  const res = await apiRequest<{ deleted: boolean; id: string }>(
+    `/moderation/notes/${encodeURIComponent(noteId)}/permanent-delete`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
 export async function fetchModerationQueue(view: "open" | "hidden" | "all" = "open") {
   return apiRequest<{
     view: string;
     counts: ModerationQueueCounts;
+    hardDeleteCooloffHours?: number;
     items: ModerationQueueItem[];
   }>(`/admin/moderation?view=${encodeURIComponent(view)}`);
 }
@@ -963,9 +985,24 @@ export async function copyrightTakedownNote(
   return res;
 }
 
-export async function permanentDeleteAdminNote(noteId: string) {
+export async function permanentDeleteAdminNote(
+  noteId: string,
+  payload: {
+    reason: string;
+    reasonCategory: "standard" | "copyright_illegal";
+    secondConfirm?: string;
+  },
+) {
+  const params = new URLSearchParams({
+    confirm: "PERMANENT_DELETE",
+    reason: payload.reason,
+    reasonCategory: payload.reasonCategory,
+  });
+  if (payload.secondConfirm) {
+    params.set("secondConfirm", payload.secondConfirm);
+  }
   const res = await apiRequest<{ deleted: boolean; id: string }>(
-    `/admin/notes/${encodeURIComponent(noteId)}?confirm=PERMANENT_DELETE`,
+    `/admin/notes/${encodeURIComponent(noteId)}?${params.toString()}`,
     {
       method: "DELETE",
     },

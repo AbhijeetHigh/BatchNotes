@@ -468,7 +468,7 @@ def test_copyright_takedown_and_permanent_delete_with_storage_failure_handling(
 
     monkeypatch.setattr(app_main, "delete_note_pdf", failing_delete)
     fail_del = client.delete(
-        f"/api/v1/admin/notes/{note_id}?confirm=PERMANENT_DELETE",
+        f"/api/v1/admin/notes/{note_id}?confirm=PERMANENT_DELETE&reason=Copyright+takedown+cleanup&reasonCategory=copyright_illegal&secondConfirm=CONFIRM_IMMEDIATE_DELETE",
         headers={"Authorization": f"Bearer {fresh_admin_tok}"},
     )
     assert fail_del.status_code == 502
@@ -484,7 +484,7 @@ def test_copyright_takedown_and_permanent_delete_with_storage_failure_handling(
     # Retry succeeds once storage is healthy, removes file + DB rows + logs permanent delete
     monkeypatch.undo()
     ok_del = client.delete(
-        f"/api/v1/admin/notes/{note_id}?confirm=PERMANENT_DELETE",
+        f"/api/v1/admin/notes/{note_id}?confirm=PERMANENT_DELETE&reason=Copyright+takedown+cleanup&reasonCategory=copyright_illegal&secondConfirm=CONFIRM_IMMEDIATE_DELETE",
         headers={"Authorization": f"Bearer {fresh_admin_tok}"},
     )
     assert ok_del.status_code == 200

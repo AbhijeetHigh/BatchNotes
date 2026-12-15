@@ -115,6 +115,13 @@ class ModerateNoteBody(BaseModel):
     reason: str = ""
 
 
+class PermanentDeleteNoteBody(BaseModel):
+    confirm: str = ""
+    reason: str = ""
+    reasonCategory: str = "standard"
+    secondConfirm: str = ""
+
+
 class ResolveReportBody(BaseModel):
     action: str = ""
     resolutionNote: str = ""
@@ -2255,6 +2262,7 @@ def create_app(
                 "removedNotes": removed_notes_count,
                 "openContests": open_contests_count,
             },
+            "hardDeleteCooloffHours": cfg.hard_delete_cooloff_hours,
             "items": grouped_items,
         }
 
@@ -2292,9 +2300,18 @@ def create_app(
                 _note_dict(existing, include_extracted_text=False),
                 detail="You cannot moderate your own contribution or notes outside your scope.",
             )
+            next_soft_deleted_at = (
+                ""
+                if action == "restore"
+                else (
+                    existing["soft_deleted_at"]
+                    if existing["visibility"] in ("hidden", "removed") and existing["soft_deleted_at"]
+                    else now
+                )
+            )
             conn.execute(
-                "UPDATE notes SET visibility = ?, hidden_reason = ?, updated_at = ? WHERE id = ?",
-                (visibility, stored_reason, now, note_id),
+                "UPDATE notes SET visibility = ?, hidden_reason = ?, soft_deleted_at = ?, updated_at = ? WHERE id = ?",
+                (visibility, stored_reason, next_soft_deleted_at, now, note_id),
             )
             if action == "restore":
                 conn.execute(
@@ -2382,7 +2399,7 @@ def create_app(
         with db.connect() as conn:
             existing = conn.execute(
                 """
-                SELECT r.*, n.subject_id, n.contributor_section, n.contributor_id, n.visibility
+                SELECT r.*, n.subject_id, n.contributor_section, n.contributor_id, n.visibility, n.soft_deleted_at
                 FROM reports r
                 JOIN notes n ON n.id = r.note_id
                 WHERE r.id = ?
@@ -2459,7 +2476,7 @@ def create_app(
         with db.connect() as conn:
             existing = conn.execute(
                 """
-                SELECT r.*, n.subject_id, n.contributor_section, n.contributor_id, n.visibility
+                SELECT r.*, n.subject_id, n.contributor_section, n.contributor_id, n.visibility, n.soft_deleted_at
                 FROM reports r
                 JOIN notes n ON n.id = r.note_id
                 WHERE r.id = ?
@@ -2488,9 +2505,14 @@ def create_app(
 
             if action in ("hide", "remove"):
                 next_vis = "hidden" if action == "hide" else "removed"
+                next_soft_deleted_at = (
+                    existing["soft_deleted_at"]
+                    if existing["visibility"] in ("hidden", "removed") and existing["soft_deleted_at"]
+                    else now
+                )
                 conn.execute(
-                    "UPDATE notes SET visibility = ?, hidden_reason = ?, updated_at = ? WHERE id = ?",
-                    (next_vis, reason, now, existing["note_id"]),
+                    "UPDATE notes SET visibility = ?, hidden_reason = ?, soft_deleted_at = ?, updated_at = ? WHERE id = ?",
+                    (next_vis, reason, next_soft_deleted_at, now, existing["note_id"]),
                 )
                 conn.execute(
                     """
@@ -2596,7 +2618,7 @@ def create_app(
             )
             if action == "restore":
                 conn.execute(
-                    "UPDATE notes SET visibility = 'visible', hidden_reason = '', updated_at = ? WHERE id = ?",
+                    "UPDATE notes SET visibility = 'visible', hidden_reason = '', soft_deleted_at = '', updated_at = ? WHERE id = ?",
                     (now, crow["note_id"]),
                 )
                 next_contest_status = "resolved"
@@ -2812,9 +2834,14 @@ def create_app(
                 _note_dict(existing, include_extracted_text=False),
                 detail="You cannot take down your own note.",
             )
+            next_soft_deleted_at = (
+                existing["soft_deleted_at"]
+                if existing["visibility"] in ("hidden", "removed") and existing["soft_deleted_at"]
+                else now
+            )
             conn.execute(
-                "UPDATE notes SET visibility = 'hidden', hidden_reason = ?, updated_at = ? WHERE id = ?",
-                (stored_hidden_reason, now, note_id),
+                "UPDATE notes SET visibility = 'hidden', hidden_reason = ?, soft_deleted_at = ?, updated_at = ? WHERE id = ?",
+                (stored_hidden_reason, next_soft_deleted_at, now, note_id),
             )
             conn.execute(
                 """
@@ -2838,33 +2865,93 @@ def create_app(
             updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
         return {"ok": True, "note": _note_dict(updated, include_extracted_text=False)}
 
-    @app.delete("/api/v1/admin/notes/{note_id}")
-    async def admin_permanent_delete_note(
+    def _execute_permanent_delete_note(
+        actor_user: dict,
+        claims: dict,
         note_id: str,
-        confirm: str = Query(default=""),
-        admin_user: dict = Depends(require_fresh_admin),
+        *,
+        confirm: str,
+        reason: str,
+        reason_category: str,
+        second_confirm: str,
     ) -> dict:
-        if confirm != "PERMANENT_DELETE":
+        fresh, err_status, err_msg = is_fresh_auth(claims, cfg.admin_reauth_max_age_seconds)
+        if not fresh:
+            raise HTTPException(status_code=err_status, detail=err_msg)
+
+        if confirm.strip() != "PERMANENT_DELETE":
             raise HTTPException(
                 status_code=400,
-                detail="Explicit confirmation (?confirm=PERMANENT_DELETE) is required for permanent deletion.",
+                detail="Typed confirmation (PERMANENT_DELETE) is required for permanent deletion.",
+            )
+
+        clean_reason = reason.strip()[:400]
+        if len(clean_reason) < 5:
+            raise HTTPException(
+                status_code=400,
+                detail="A mandatory deletion reason (at least 5 characters) is required.",
+            )
+
+        clean_category = reason_category.strip().lower() or "standard"
+        if clean_category not in ("standard", "copyright_illegal"):
+            raise HTTPException(
+                status_code=400,
+                detail="reasonCategory must be 'standard' or 'copyright_illegal'.",
             )
 
         with db.connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM notes WHERE id = ?",
-                (note_id,),
-            ).fetchone()
+            row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
+
+        note_dict = _note_dict(row, include_extracted_text=False)
         authorize(
-            admin_user,
+            actor_user,
             "note:permanent_delete",
-            _note_dict(row, include_extracted_text=False),
-            detail="You cannot permanently delete your own note.",
+            note_dict,
+            detail="You cannot permanently delete your own note or notes outside your scope.",
         )
 
+        if cfg.hard_delete_cooloff_hours > 0:
+            if clean_category == "copyright_illegal":
+                if second_confirm.strip() != "CONFIRM_IMMEDIATE_DELETE":
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            "Second confirmation (CONFIRM_IMMEDIATE_DELETE) is required to permanently "
+                            "delete copyright/illegal content before the cooling-off period ends."
+                        ),
+                    )
+            else:
+                if row["visibility"] not in ("hidden", "removed"):
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "Soft-delete (hide) this note first, or select Copyright / Illegal "
+                            "with second confirmation to delete immediately."
+                        ),
+                    )
+                cooloff_anchor = row["soft_deleted_at"] or row["updated_at"] or row["created_at"]
+                try:
+                    anchor_dt = datetime.fromisoformat(cooloff_anchor.replace("Z", "+00:00"))
+                    if anchor_dt.tzinfo is None:
+                        anchor_dt = anchor_dt.replace(tzinfo=timezone.utc)
+                except ValueError:
+                    anchor_dt = datetime.now(timezone.utc)
+                elapsed_seconds = (datetime.now(timezone.utc) - anchor_dt).total_seconds()
+                required_seconds = cfg.hard_delete_cooloff_hours * 3600
+                if elapsed_seconds < required_seconds:
+                    remaining_h = max(0.1, (required_seconds - elapsed_seconds) / 3600)
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            f"Permanent deletion is locked during the {cfg.hard_delete_cooloff_hours}h "
+                            f"cooling-off period ({remaining_h:.1f}h remaining)."
+                        ),
+                    )
+
         rel_path = row["storage_rel_path"] or ""
+        scope_val = actor_user.get("roleScopeValue") or "global"
         if rel_path:
             try:
                 delete_note_pdf(cfg, rel_path)
@@ -2872,13 +2959,13 @@ def create_app(
                 with db.connect() as conn:
                     db.write_audit_log(
                         conn,
-                        admin_user["id"],
+                        actor_user["id"],
                         "note_permanent_delete_failed",
                         "note",
                         note_id,
-                        actor_role=admin_user["role"],
-                        scope="global",
-                        reason="Storage deletion failed; note record preserved",
+                        actor_role=actor_user["role"],
+                        scope=scope_val,
+                        reason=f"[{clean_category}] Storage deletion failed; note preserved",
                     )
                 raise HTTPException(
                     status_code=502,
@@ -2893,16 +2980,59 @@ def create_app(
             conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
             db.write_audit_log(
                 conn,
-                admin_user["id"],
+                actor_user["id"],
                 "note_permanent_delete",
                 "note",
                 note_id,
-                actor_role=admin_user["role"],
-                scope="global",
-                reason="Permanent deletion confirmed",
+                actor_role=actor_user["role"],
+                scope=scope_val,
+                reason=f"[{clean_category}] {clean_reason}"[:200],
                 created_at=now,
             )
         return {"ok": True, "deleted": True, "id": note_id}
+
+    @app.post("/api/v1/moderation/notes/{note_id}/permanent-delete")
+    async def moderation_permanent_delete_note(
+        note_id: str,
+        request: Request,
+        body: PermanentDeleteNoteBody,
+    ) -> dict:
+        claims, user, _raw_token = _authenticate_request(request, auto_provision_teacher=True)
+        if user.get("role") != "super_admin" and needs_age_confirmation(user, cfg.min_age):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Confirm that you are {cfg.min_age} or older and have read the Privacy Policy before accessing BatchNotes.",
+            )
+        return _execute_permanent_delete_note(
+            user,
+            claims,
+            note_id,
+            confirm=body.confirm,
+            reason=body.reason,
+            reason_category=body.reasonCategory,
+            second_confirm=body.secondConfirm,
+        )
+
+    @app.delete("/api/v1/admin/notes/{note_id}")
+    async def admin_permanent_delete_note(
+        note_id: str,
+        request: Request,
+        confirm: str = Query(default=""),
+        reason: str = Query(default=""),
+        reasonCategory: str = Query(default="standard"),
+        secondConfirm: str = Query(default=""),
+    ) -> dict:
+        claims, admin_user, _raw_token = _authenticate_request(request)
+        authorize(admin_user, "admin:access", detail="Not found.")
+        return _execute_permanent_delete_note(
+            admin_user,
+            claims,
+            note_id,
+            confirm=confirm,
+            reason=reason,
+            reason_category=reasonCategory,
+            second_confirm=secondConfirm,
+        )
 
     @app.post("/api/v1/ai/analyze")
     async def analyze_note(body: AnalyzeBody, user: dict = Depends(require_confirmed_user)) -> dict:

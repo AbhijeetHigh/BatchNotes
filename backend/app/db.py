@@ -102,6 +102,7 @@ class Database:
                     helpful_count INTEGER NOT NULL DEFAULT 0,
                     visibility TEXT NOT NULL DEFAULT 'visible',
                     hidden_reason TEXT NOT NULL DEFAULT '',
+                    soft_deleted_at TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )""",
@@ -110,6 +111,7 @@ class Database:
                 "ALTER TABLE notes ADD COLUMN IF NOT EXISTS helpful_count INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE notes ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'visible'",
                 "ALTER TABLE notes ADD COLUMN IF NOT EXISTS hidden_reason TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS soft_deleted_at TEXT NOT NULL DEFAULT ''",
                 """UPDATE notes
                    SET role_tier = CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END
                    WHERE role_tier != CASE uploaded_as_role WHEN 'faculty' THEN 3 WHEN 'cr' THEN 2 ELSE 1 END""",
@@ -294,6 +296,7 @@ class Database:
                         helpful_count INTEGER NOT NULL DEFAULT 0,
                         visibility TEXT NOT NULL DEFAULT 'visible',
                         hidden_reason TEXT NOT NULL DEFAULT '',
+                        soft_deleted_at TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
@@ -446,6 +449,8 @@ class Database:
                     conn.execute("ALTER TABLE notes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'visible'")
                 if "hidden_reason" not in note_columns:
                     conn.execute("ALTER TABLE notes ADD COLUMN hidden_reason TEXT NOT NULL DEFAULT ''")
+                if "soft_deleted_at" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN soft_deleted_at TEXT NOT NULL DEFAULT ''")
                 conn.execute(
                     """
                     UPDATE notes
@@ -599,6 +604,7 @@ class Database:
             "aiReview": json.loads(row["ai_review_json"]) if row["ai_review_json"] else None,
             "visibility": row["visibility"],
             "hiddenReason": row["hidden_reason"],
+            "softDeletedAt": row["soft_deleted_at"] or "",
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }

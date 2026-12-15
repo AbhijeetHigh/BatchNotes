@@ -269,6 +269,7 @@ export interface NoteContribution {
   aiReview: AiReview | null;
   visibility?: NoteVisibility;
   hiddenReason?: string;
+  softDeletedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

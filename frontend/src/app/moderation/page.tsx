@@ -21,12 +21,14 @@ import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import EqualizerLoader from "@/components/EqualizerLoader";
 import { PdfPreviewModal } from "@/components/PdfPreviewModal";
+import { PermanentDeleteNoteModal } from "@/components/PermanentDeleteNoteModal";
 import { RoleBadge } from "@/components/RoleBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
 import {
   fetchScopedModerationQueue,
   moderateScopedNote,
+  permanentDeleteScopedNote,
   reviewNoteContest,
   submitCrReportReview,
   submitModerationDecision,
@@ -92,6 +94,10 @@ export default function ScopedModerationPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [previewNote, setPreviewNote] = useState<NoteContribution | null>(null);
+  const [cooloffHours, setCooloffHours] = useState(24);
+  const [permDeleteNote, setPermDeleteNote] = useState<NoteContribution | null>(null);
+  const [permDeleteSubmitting, setPermDeleteSubmitting] = useState(false);
+  const [permDeleteError, setPermDeleteError] = useState("");
 
   const [dialog, setDialog] = useState<ModDialog>(null);
   const [reasonInput, setReasonInput] = useState("");
@@ -117,6 +123,9 @@ export default function ScopedModerationPage() {
       }
       setItems(res.items || []);
       if (res.counts) setCounts(res.counts);
+      if (typeof res.hardDeleteCooloffHours === "number") {
+        setCooloffHours(res.hardDeleteCooloffHours);
+      }
       setLoading(false);
     },
     [isStaff, canFacultyDecide],
@@ -457,6 +466,19 @@ export default function ScopedModerationPage() {
                           Restore Note
                         </button>
                       )}
+                      {canFacultyDecide && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPermDeleteError("");
+                            setPermDeleteNote(n);
+                          }}
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-danger/40 bg-danger-soft/60 px-3 py-1.5 text-xs font-bold text-danger hover:bg-danger-soft"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          Permanent Delete
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -749,6 +771,29 @@ export default function ScopedModerationPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {permDeleteNote && (
+        <PermanentDeleteNoteModal
+          note={permDeleteNote}
+          cooloffHours={cooloffHours}
+          submitting={permDeleteSubmitting}
+          error={permDeleteError}
+          onClose={() => !permDeleteSubmitting && setPermDeleteNote(null)}
+          onConfirm={async (payload) => {
+            setPermDeleteSubmitting(true);
+            setPermDeleteError("");
+            const res = await permanentDeleteScopedNote(permDeleteNote.id, payload);
+            setPermDeleteSubmitting(false);
+            if (!res.ok) {
+              setPermDeleteError(res.error);
+              return;
+            }
+            showToast("Note and stored PDF permanently deleted.", "success");
+            setPermDeleteNote(null);
+            await loadQueue(view);
+          }}
+        />
       )}
     </AppShell>
   );
