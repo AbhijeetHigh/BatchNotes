@@ -34,6 +34,7 @@ class Settings:
     policy_version: str = "2026-12-15"
     admin_uids: tuple[str, ...] = ()
     admin_reauth_max_age_seconds: int = 1800
+    admin_stats_cache_ttl_seconds: int = 60
 
     @property
     def has_live_ai_key(self) -> bool:
@@ -84,4 +85,5 @@ class Settings:
             policy_version=os.getenv("POLICY_VERSION", "2026-12-15").strip() or "2026-12-15",
             admin_uids=admins,
             admin_reauth_max_age_seconds=max(60, int(os.getenv("ADMIN_REAUTH_MAX_AGE_SECONDS", "1800"))),
+            admin_stats_cache_ttl_seconds=max(1, int(os.getenv("ADMIN_STATS_CACHE_TTL_SECONDS", "60"))),
         )

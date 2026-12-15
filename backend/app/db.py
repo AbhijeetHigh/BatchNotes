@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import secrets
@@ -476,4 +477,154 @@ class Database:
             "sectionCount": len(SECTIONS),
             "bySubject": by_subject,
             "bySection": by_section,
+        }
+
+    def get_admin_stats(self) -> dict:
+        today_utc = datetime.now(timezone.utc).date()
+        start_day = (today_utc - timedelta(days=29)).isoformat()
+
+        with self.connect() as conn:
+            user_row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_users,
+                    COALESCE(SUM(CASE WHEN role = 'teacher' THEN 1 ELSE 0 END), 0) AS teachers_count
+                FROM students
+                """
+            ).fetchone()
+
+            note_totals_row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_notes,
+                    COALESCE(SUM(CASE WHEN visibility = 'visible' THEN 1 ELSE 0 END), 0) AS visible_notes,
+                    COALESCE(SUM(CASE WHEN visibility = 'hidden' THEN 1 ELSE 0 END), 0) AS hidden_notes,
+                    COALESCE(SUM(CASE WHEN visibility = 'removed' THEN 1 ELSE 0 END), 0) AS removed_notes,
+                    COALESCE(SUM(CASE WHEN storage_rel_path != '' THEN file_size_bytes ELSE 0 END), 0) AS storage_bytes
+                FROM notes
+                """
+            ).fetchone()
+
+            open_reports_row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM reports WHERE status = 'open'"
+            ).fetchone()
+
+            daily_rows = conn.execute(
+                """
+                SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS cnt
+                FROM notes
+                WHERE SUBSTR(created_at, 1, 10) >= ?
+                GROUP BY SUBSTR(created_at, 1, 10)
+                """,
+                (start_day,),
+            ).fetchall()
+
+            subject_rows = conn.execute(
+                "SELECT subject_id, COUNT(*) AS cnt FROM notes GROUP BY subject_id"
+            ).fetchall()
+
+            section_rows = conn.execute(
+                "SELECT contributor_section, COUNT(*) AS cnt FROM notes GROUP BY contributor_section"
+            ).fetchall()
+
+            ai_rows = conn.execute(
+                """
+                SELECT
+                    ai_status,
+                    CASE
+                        WHEN ai_review_json LIKE '%"mode":"live-%'
+                          OR ai_review_json LIKE '%"mode": "live-%' THEN 'live'
+                        WHEN ai_review_json LIKE '%"mode":"server-heuristic%'
+                          OR ai_review_json LIKE '%"mode": "server-heuristic%' THEN 'heuristic'
+                        ELSE 'unreviewed'
+                    END AS check_mode,
+                    COUNT(*) AS cnt
+                FROM notes
+                GROUP BY ai_status, check_mode
+                """
+            ).fetchall()
+
+        total_users = int(user_row["total_users"])
+        teachers_count = int(user_row["teachers_count"])
+        storage_bytes = int(note_totals_row["storage_bytes"])
+        storage_mb = round(storage_bytes / (1024 * 1024), 2)
+
+        day_map = {str(r["day"]): int(r["cnt"]) for r in daily_rows if r["day"]}
+        uploads_per_day = [
+            {
+                "date": (today_utc - timedelta(days=offset)).isoformat(),
+                "count": day_map.get((today_utc - timedelta(days=offset)).isoformat(), 0),
+            }
+            for offset in range(29, -1, -1)
+        ]
+
+        subj_map = {str(r["subject_id"]): int(r["cnt"]) for r in subject_rows if r["subject_id"]}
+        uploads_per_subject = [
+            {
+                "subjectId": s["id"],
+                "code": s["code"],
+                "name": s["name"],
+                "shortName": s["shortName"],
+                "category": s["category"],
+                "count": subj_map.get(s["id"], 0),
+            }
+            for s in SUBJECTS
+        ]
+
+        sec_map = {str(r["contributor_section"]): int(r["cnt"]) for r in section_rows if r["contributor_section"]}
+        known_sections = list(SECTIONS)
+        uploads_per_section = [{"section": sec, "count": sec_map.get(sec, 0)} for sec in known_sections]
+        for sec, cnt in sec_map.items():
+            if sec not in known_sections:
+                uploads_per_section.append({"section": sec, "count": cnt})
+
+        verified = correction = review = pending = 0
+        live_ai = heuristic = unreviewed = 0
+        for row in ai_rows:
+            cnt = int(row["cnt"])
+            st = row["ai_status"]
+            mode = row["check_mode"]
+            if st == STATUS_VERIFIED:
+                verified += cnt
+            elif st == STATUS_CORRECTION:
+                correction += cnt
+            elif st == STATUS_NEEDS_REVIEW:
+                review += cnt
+            else:
+                pending += cnt
+
+            if mode == "live":
+                live_ai += cnt
+            elif mode == "heuristic":
+                heuristic += cnt
+            else:
+                unreviewed += cnt
+
+        return {
+            "totals": {
+                "users": total_users,
+                "students": max(0, total_users - teachers_count),
+                "teachers": teachers_count,
+                "notes": int(note_totals_row["total_notes"]),
+                "visibleNotes": int(note_totals_row["visible_notes"]),
+                "hiddenNotes": int(note_totals_row["hidden_notes"]),
+                "removedNotes": int(note_totals_row["removed_notes"]),
+                "storageBytes": storage_bytes,
+                "storageMb": storage_mb,
+                "openReports": int(open_reports_row["cnt"]),
+            },
+            "uploadsPerDay": uploads_per_day,
+            "uploadsPerSubject": uploads_per_subject,
+            "uploadsPerSection": uploads_per_section,
+            "aiOutcomes": {
+                "verified": verified,
+                "correctionSuggested": correction,
+                "needsReview": review,
+                "pending": pending,
+            },
+            "aiModes": {
+                "liveAi": live_ai,
+                "heuristic": heuristic,
+                "unreviewed": unreviewed,
+            },
         }

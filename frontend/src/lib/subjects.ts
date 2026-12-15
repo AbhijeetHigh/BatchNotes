@@ -129,6 +129,42 @@ export interface ModerationQueueItem {
   reports: NoteReport[];
 }
 
+export interface AdminStats {
+  totals: {
+    users: number;
+    students: number;
+    teachers: number;
+    notes: number;
+    visibleNotes: number;
+    hiddenNotes: number;
+    removedNotes: number;
+    storageBytes: number;
+    storageMb: number;
+    openReports: number;
+  };
+  uploadsPerDay: Array<{ date: string; count: number }>;
+  uploadsPerSubject: Array<{
+    subjectId: string;
+    code: string;
+    name: string;
+    shortName: string;
+    category: string;
+    count: number;
+  }>;
+  uploadsPerSection: Array<{ section: string; count: number }>;
+  aiOutcomes: {
+    verified: number;
+    correctionSuggested: number;
+    needsReview: number;
+    pending: number;
+  };
+  aiModes: {
+    liveAi: number;
+    heuristic: number;
+    unreviewed: number;
+  };
+}
+
 export interface NoteContribution {
   id: string;
   subjectId: string;

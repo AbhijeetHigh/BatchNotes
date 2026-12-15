@@ -1,6 +1,7 @@
 import { auth } from "./firebase";
 import {
   MAKAUT_2026_FALLBACK,
+  type AdminStats,
   type ModerationQueueCounts,
   type ModerationQueueItem,
   type ModuleDocument,
@@ -306,6 +307,15 @@ export async function fetchMe(user?: import("firebase/auth").User | null) {
 
 export async function fetchAdminMe(user?: import("firebase/auth").User | null) {
   return apiRequest<{ is_admin: boolean }>("/admin/me", {}, user);
+}
+
+export async function fetchAdminStats() {
+  return apiRequest<{
+    cached: boolean;
+    generatedAt: string;
+    cacheTtlSeconds: number;
+    stats: AdminStats;
+  }>("/admin/stats");
 }
 
 export async function saveProfile(payload: {

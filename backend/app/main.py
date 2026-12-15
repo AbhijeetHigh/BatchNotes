@@ -155,6 +155,12 @@ def create_app(
         max_requests=cfg.report_rate_limit,
         window_seconds=cfg.report_rate_window_seconds,
     )
+    admin_stats_lock = threading.Lock()
+    admin_stats_cache: dict[str, object] = {
+        "expiresAt": 0.0,
+        "generatedAt": "",
+        "payload": None,
+    }
 
     app = FastAPI(title="BatchNotes API", version="2.0.0")
     app.state.database = db
@@ -396,6 +402,36 @@ def create_app(
     @app.get("/api/v1/admin/status")
     async def get_admin_status(admin_user: dict = Depends(require_admin)) -> dict:
         return {"ok": True, "is_admin": True, "adminUid": admin_user["id"]}
+
+    @app.get("/api/v1/admin/stats")
+    async def get_admin_stats(admin_user: dict = Depends(require_admin)) -> dict:
+        now_mono = time.monotonic()
+        with admin_stats_lock:
+            cached_payload = admin_stats_cache.get("payload")
+            expires_at = float(admin_stats_cache.get("expiresAt") or 0.0)
+            if cached_payload is not None and now_mono < expires_at:
+                return {
+                    "ok": True,
+                    "cached": True,
+                    "generatedAt": admin_stats_cache.get("generatedAt", ""),
+                    "cacheTtlSeconds": cfg.admin_stats_cache_ttl_seconds,
+                    "stats": cached_payload,
+                }
+
+        computed = db.get_admin_stats()
+        generated_at = _now_iso()
+        with admin_stats_lock:
+            admin_stats_cache["payload"] = computed
+            admin_stats_cache["generatedAt"] = generated_at
+            admin_stats_cache["expiresAt"] = time.monotonic() + cfg.admin_stats_cache_ttl_seconds
+
+        return {
+            "ok": True,
+            "cached": False,
+            "generatedAt": generated_at,
+            "cacheTtlSeconds": cfg.admin_stats_cache_ttl_seconds,
+            "stats": computed,
+        }
 
     @app.post("/api/v1/auth/age-consent")
     async def accept_age_consent(body: AgeConsentBody, user: dict = Depends(require_user)) -> dict:
