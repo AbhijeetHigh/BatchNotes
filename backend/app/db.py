@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import secrets
 import sqlite3
 from typing import Iterator
 
@@ -84,9 +85,40 @@ class Database:
                     contributor_section TEXT NOT NULL,
                     ai_status TEXT NOT NULL,
                     ai_review_json TEXT,
+                    visibility TEXT NOT NULL DEFAULT 'visible',
+                    hidden_reason TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )""",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'visible'",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS hidden_reason TEXT NOT NULL DEFAULT ''",
+                "CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)",
+                """CREATE TABLE IF NOT EXISTS reports (
+                    id TEXT PRIMARY KEY,
+                    note_id TEXT NOT NULL,
+                    reporter_user_id TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at TEXT NOT NULL,
+                    resolved_by TEXT NOT NULL DEFAULT '',
+                    resolved_at TEXT NOT NULL DEFAULT '',
+                    resolution_note TEXT NOT NULL DEFAULT ''
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)",
+                "CREATE INDEX IF NOT EXISTS idx_reports_note ON reports(note_id)",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open_unique
+                    ON reports(note_id, reporter_user_id) WHERE status = 'open'""",
+                """CREATE TABLE IF NOT EXISTS audit_log (
+                    id TEXT PRIMARY KEY,
+                    admin_uid TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    target_type TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at)",
                 """CREATE TABLE IF NOT EXISTS module_documents (
                     id TEXT PRIMARY KEY,
                     subject_id TEXT NOT NULL,
@@ -175,9 +207,39 @@ class Database:
                         contributor_section TEXT NOT NULL,
                         ai_status TEXT NOT NULL,
                         ai_review_json TEXT,
+                        visibility TEXT NOT NULL DEFAULT 'visible',
+                        hidden_reason TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
+
+                    CREATE TABLE IF NOT EXISTS reports (
+                        id TEXT PRIMARY KEY,
+                        note_id TEXT NOT NULL,
+                        reporter_user_id TEXT NOT NULL,
+                        reason TEXT NOT NULL,
+                        details TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'open',
+                        created_at TEXT NOT NULL,
+                        resolved_by TEXT NOT NULL DEFAULT '',
+                        resolved_at TEXT NOT NULL DEFAULT '',
+                        resolution_note TEXT NOT NULL DEFAULT ''
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status);
+                    CREATE INDEX IF NOT EXISTS idx_reports_note ON reports(note_id);
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open_unique
+                        ON reports(note_id, reporter_user_id) WHERE status = 'open';
+
+                    CREATE TABLE IF NOT EXISTS audit_log (
+                        id TEXT PRIMARY KEY,
+                        admin_uid TEXT NOT NULL,
+                        action TEXT NOT NULL,
+                        target_type TEXT NOT NULL,
+                        target_id TEXT NOT NULL,
+                        reason TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at);
 
                     CREATE TABLE IF NOT EXISTS module_documents (
                         id TEXT PRIMARY KEY,
@@ -232,6 +294,12 @@ class Database:
                     conn.execute("ALTER TABLE students ADD COLUMN age_confirmed_at TEXT NOT NULL DEFAULT ''")
                 if "policy_version_accepted" not in columns:
                     conn.execute("ALTER TABLE students ADD COLUMN policy_version_accepted TEXT NOT NULL DEFAULT ''")
+                note_columns = {row["name"] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
+                if "visibility" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'visible'")
+                if "hidden_reason" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN hidden_reason TEXT NOT NULL DEFAULT ''")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)")
 
     @contextmanager
     def connect(self) -> Iterator:
@@ -325,6 +393,8 @@ class Database:
             "contributorSection": row["contributor_section"],
             "aiStatus": row["ai_status"],
             "aiReview": json.loads(row["ai_review_json"]) if row["ai_review_json"] else None,
+            "visibility": row["visibility"],
+            "hiddenReason": row["hidden_reason"],
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }
@@ -332,10 +402,45 @@ class Database:
             out["extractedPdfText"] = row["extracted_pdf_text"]
         return out
 
+    @staticmethod
+    def report_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "noteId": row["note_id"],
+            "reporterUserId": row["reporter_user_id"],
+            "reason": row["reason"],
+            "details": row["details"],
+            "status": row["status"],
+            "createdAt": row["created_at"],
+            "resolvedBy": row["resolved_by"],
+            "resolvedAt": row["resolved_at"],
+            "resolutionNote": row["resolution_note"],
+        }
+
+    @staticmethod
+    def write_audit_log(
+        conn,
+        admin_uid: str,
+        action: str,
+        target_type: str,
+        target_id: str,
+        reason: str = "",
+        created_at: str = "",
+    ) -> str:
+        entry_id = f"audit_{secrets.token_hex(8)}"
+        conn.execute(
+            """
+            INSERT INTO audit_log (id, admin_uid, action, target_type, target_id, reason, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (entry_id, admin_uid, action, target_type, target_id, reason.strip()[:500], created_at),
+        )
+        return entry_id
+
     def get_stats(self, user_id: str) -> dict:
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT ai_status, subject_id, contributor_section, contributor_id FROM notes"
+                "SELECT ai_status, subject_id, contributor_section, contributor_id FROM notes WHERE visibility = 'visible'"
             ).fetchall()
 
         by_subject = {s["id"]: 0 for s in SUBJECTS}

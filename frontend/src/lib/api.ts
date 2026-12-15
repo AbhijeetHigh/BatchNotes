@@ -1,9 +1,13 @@
 import { auth } from "./firebase";
 import {
   MAKAUT_2026_FALLBACK,
+  type ModerationQueueCounts,
+  type ModerationQueueItem,
   type ModuleDocument,
   type NoteContribution,
+  type NoteReport,
   type NoteStats,
+  type ReportReason,
   type StudentProfile,
   type Subject,
 } from "./subjects";
@@ -606,6 +610,85 @@ export async function synthesizeModule(subjectId: string, moduleNumber: number) 
     method: "POST",
     body: JSON.stringify({ subjectId, moduleNumber }),
   });
+}
+
+export async function reportNote(
+  noteId: string,
+  payload: { reason: ReportReason; details: string },
+) {
+  return apiRequest<{ report: NoteReport }>(`/notes/${encodeURIComponent(noteId)}/report`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchAdminPdfPreviewUrl(
+  noteId: string,
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const res = await fetchAuthorizedBlob(`/admin/notes/${encodeURIComponent(noteId)}/preview`);
+  if (!res.ok) return res;
+  const pdfBlob =
+    res.blob.type === "application/pdf" ? res.blob : new Blob([res.blob], { type: "application/pdf" });
+  return { ok: true, url: URL.createObjectURL(pdfBlob) };
+}
+
+export async function fetchModerationQueue(view: "open" | "hidden" | "all" = "open") {
+  return apiRequest<{
+    view: string;
+    counts: ModerationQueueCounts;
+    items: ModerationQueueItem[];
+  }>(`/admin/moderation?view=${encodeURIComponent(view)}`);
+}
+
+export async function moderateNote(
+  noteId: string,
+  payload: { action: "hide" | "remove" | "restore"; reason: string },
+) {
+  const res = await apiRequest<{ note: NoteContribution }>(
+    `/admin/notes/${encodeURIComponent(noteId)}/moderate`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
+export async function resolveReport(
+  reportId: string,
+  payload: { action: "resolve" | "dismiss"; resolutionNote?: string },
+) {
+  return apiRequest<{ report: NoteReport }>(`/admin/reports/${encodeURIComponent(reportId)}/resolve`, {
+    method: "POST",
+    body: JSON.stringify({ action: payload.action, resolutionNote: payload.resolutionNote ?? "" }),
+  });
+}
+
+export async function copyrightTakedownNote(
+  noteId: string,
+  payload: { claimantName: string; claimantContact: string; reason: string },
+) {
+  const res = await apiRequest<{ note: NoteContribution }>(
+    `/admin/notes/${encodeURIComponent(noteId)}/takedown`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
+export async function permanentDeleteAdminNote(noteId: string) {
+  const res = await apiRequest<{ deleted: boolean; id: string }>(
+    `/admin/notes/${encodeURIComponent(noteId)}?confirm=PERMANENT_DELETE`,
+    {
+      method: "DELETE",
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
 }
 
 export async function deleteAccount(options?: {

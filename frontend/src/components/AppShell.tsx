@@ -13,6 +13,7 @@ import {
   Plus,
   ShieldCheck,
   Sparkles,
+  Flag,
   Sun,
   Upload,
   User,
@@ -83,7 +84,10 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
         ...baseNavGroups,
         {
           heading: "Admin",
-          items: [{ label: "Admin Console", href: "/admin", icon: ShieldCheck }],
+          items: [
+            { label: "Admin Console", href: "/admin", icon: ShieldCheck },
+            { label: "Moderation", href: "/admin/moderation", icon: Flag },
+          ],
         },
       ]
     : baseNavGroups;

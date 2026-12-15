@@ -67,6 +67,30 @@ class ModuleDocumentReviewBody(BaseModel):
     status: str = ""
 
 
+ALLOWED_REPORT_REASONS = ("copyright", "wrong/misleading", "inappropriate", "spam", "other")
+
+
+class ReportNoteBody(BaseModel):
+    reason: str = ""
+    details: str = ""
+
+
+class ModerateNoteBody(BaseModel):
+    action: str = ""
+    reason: str = ""
+
+
+class ResolveReportBody(BaseModel):
+    action: str = ""
+    resolutionNote: str = ""
+
+
+class TakedownNoteBody(BaseModel):
+    claimantName: str = ""
+    claimantContact: str = ""
+    reason: str = ""
+
+
 privacy_logger = logging.getLogger("batchnotes.privacy")
 FirebaseDeleter = Callable[[Settings, str, str], Awaitable[None]]
 
@@ -126,6 +150,10 @@ def create_app(
     delete_rate_limiter = _SlidingWindowRateLimiter(
         max_requests=cfg.account_delete_rate_limit,
         window_seconds=cfg.account_delete_rate_window_seconds,
+    )
+    report_rate_limiter = _SlidingWindowRateLimiter(
+        max_requests=cfg.report_rate_limit,
+        window_seconds=cfg.report_rate_window_seconds,
     )
 
     app = FastAPI(title="BatchNotes API", version="2.0.0")
@@ -552,6 +580,10 @@ def create_app(
                 "SELECT id, storage_rel_path FROM storage_cleanup_jobs WHERE user_id = ?",
                 (uid,),
             ).fetchall()
+            conn.execute(
+                "DELETE FROM reports WHERE reporter_user_id = ? OR note_id IN (SELECT id FROM notes WHERE contributor_id = ?)",
+                (uid, uid),
+            )
             conn.execute("DELETE FROM notes WHERE contributor_id = ?", (uid,))
             conn.execute("DELETE FROM faculty_assignments WHERE faculty_id = ?", (uid,))
             conn.execute(
@@ -668,7 +700,7 @@ def create_app(
         contributorId: str | None = None,
         user: dict = Depends(require_confirmed_user),
     ) -> dict:
-        clauses: list[str] = []
+        clauses: list[str] = ["visibility = 'visible'"]
         args: list[object] = []
         if user.get("role") == "teacher":
             _apply_teacher_scope(user, clauses, args)
@@ -830,7 +862,9 @@ def create_app(
     @app.get("/api/v1/notes/{note_id}")
     async def get_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
-            row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'", (note_id,)
+            ).fetchone()
         if not row or (user.get("role") == "teacher" and not _teacher_can_access(user, row["subject_id"], row["contributor_section"])):
             raise HTTPException(status_code=404, detail="Contribution not found.")
         return {"ok": True, "note": db.note_row_to_dict(row, include_extracted_text=True)}
@@ -838,7 +872,9 @@ def create_app(
     @app.patch("/api/v1/notes/{note_id}")
     async def update_note(note_id: str, body: NoteUpdateBody, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
-            row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'", (note_id,)
+            ).fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail="Contribution not found.")
             if row["contributor_id"] != user["id"]:
@@ -900,7 +936,10 @@ def create_app(
         user: dict = Depends(require_confirmed_user),
     ) -> Response:
         with db.connect() as conn:
-            row = conn.execute("SELECT file_name, storage_rel_path, subject_id, contributor_section FROM notes WHERE id = ?", (note_id,)).fetchone()
+            row = conn.execute(
+                "SELECT file_name, storage_rel_path, subject_id, contributor_section FROM notes WHERE id = ? AND visibility = 'visible'",
+                (note_id,),
+            ).fetchone()
         if not row or (user.get("role") == "teacher" and not _teacher_can_access(user, row["subject_id"], row["contributor_section"])):
             raise HTTPException(status_code=404, detail="PDF file not found on server.")
         try:
@@ -925,7 +964,8 @@ def create_app(
     async def delete_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
             row = conn.execute(
-                "SELECT contributor_id, storage_rel_path FROM notes WHERE id = ?", (note_id,)
+                "SELECT contributor_id, storage_rel_path FROM notes WHERE id = ? AND visibility = 'visible'",
+                (note_id,),
             ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
@@ -939,7 +979,391 @@ def create_app(
             raise HTTPException(status_code=502, detail="Cloud file storage is temporarily unavailable; the note was not deleted.")
 
         with db.connect() as conn:
+            conn.execute("DELETE FROM reports WHERE note_id = ?", (note_id,))
             conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+        return {"ok": True, "deleted": True, "id": note_id}
+
+    @app.post("/api/v1/notes/{note_id}/report", status_code=201)
+    async def report_note(
+        note_id: str,
+        body: ReportNoteBody,
+        user: dict = Depends(require_confirmed_user),
+    ) -> dict:
+        if not report_rate_limiter.allow(user["id"]):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many report submissions. Please wait a minute before trying again.",
+            )
+
+        reason = body.reason.strip().lower()
+        if reason not in ALLOWED_REPORT_REASONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid report reason. Choose one of: {', '.join(ALLOWED_REPORT_REASONS)}.",
+            )
+        details = body.details.strip()[:1000]
+        now = _now_iso()
+        report_id = f"rep_{secrets.token_hex(8)}"
+
+        with db.connect() as conn:
+            note_row = conn.execute(
+                "SELECT id, subject_id, contributor_section FROM notes WHERE id = ? AND visibility = 'visible'",
+                (note_id,),
+            ).fetchone()
+            if not note_row or (
+                user.get("role") == "teacher"
+                and not _teacher_can_access(user, note_row["subject_id"], note_row["contributor_section"])
+            ):
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+
+            existing_open = conn.execute(
+                "SELECT id FROM reports WHERE note_id = ? AND reporter_user_id = ? AND status = 'open'",
+                (note_id, user["id"]),
+            ).fetchone()
+            if existing_open:
+                raise HTTPException(
+                    status_code=409,
+                    detail="You already have an open report for this contribution.",
+                )
+
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO reports (
+                        id, note_id, reporter_user_id, reason, details,
+                        status, created_at, resolved_by, resolved_at, resolution_note
+                    ) VALUES (?, ?, ?, ?, ?, 'open', ?, '', '', '')
+                    """,
+                    (report_id, note_id, user["id"], reason, details, now),
+                )
+            except Exception as exc:
+                err_text = str(exc).lower()
+                if "unique" in err_text or "constraint" in err_text:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="You already have an open report for this contribution.",
+                    ) from exc
+                raise
+
+            created = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+        return {"ok": True, "report": db.report_row_to_dict(created)}
+
+    @app.get("/api/v1/admin/moderation")
+    async def admin_moderation_queue(
+        view: str = Query(default="open"),
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        view_mode = view.strip().lower() or "open"
+        if view_mode not in ("open", "hidden", "all"):
+            raise HTTPException(status_code=400, detail="view must be one of: open, hidden, all.")
+
+        with db.connect() as conn:
+            open_reports_count = int(
+                conn.execute("SELECT COUNT(*) AS cnt FROM reports WHERE status = 'open'").fetchone()["cnt"]
+            )
+            flagged_notes_count = int(
+                conn.execute("SELECT COUNT(DISTINCT note_id) AS cnt FROM reports WHERE status = 'open'").fetchone()["cnt"]
+            )
+            hidden_notes_count = int(
+                conn.execute("SELECT COUNT(*) AS cnt FROM notes WHERE visibility = 'hidden'").fetchone()["cnt"]
+            )
+            removed_notes_count = int(
+                conn.execute("SELECT COUNT(*) AS cnt FROM notes WHERE visibility = 'removed'").fetchone()["cnt"]
+            )
+
+            if view_mode == "open":
+                note_rows = conn.execute(
+                    """
+                    SELECT * FROM notes
+                    WHERE EXISTS (
+                        SELECT 1 FROM reports r WHERE r.note_id = notes.id AND r.status = 'open'
+                    )
+                    ORDER BY updated_at DESC
+                    """
+                ).fetchall()
+            elif view_mode == "hidden":
+                note_rows = conn.execute(
+                    "SELECT * FROM notes WHERE visibility IN ('hidden', 'removed') ORDER BY updated_at DESC"
+                ).fetchall()
+            else:
+                note_rows = conn.execute(
+                    """
+                    SELECT * FROM notes
+                    WHERE visibility != 'visible'
+                       OR EXISTS (SELECT 1 FROM reports r WHERE r.note_id = notes.id)
+                    ORDER BY updated_at DESC
+                    """
+                ).fetchall()
+
+            note_ids = [r["id"] for r in note_rows]
+            reports_by_note: dict[str, list[dict]] = defaultdict(list)
+            if note_ids:
+                placeholders = ", ".join("?" for _ in note_ids)
+                report_rows = conn.execute(
+                    f"""
+                    SELECT r.*, s.full_name AS reporter_name, s.student_id AS reporter_student_id
+                    FROM reports r
+                    LEFT JOIN students s ON s.id = r.reporter_user_id
+                    WHERE r.note_id IN ({placeholders})
+                    ORDER BY CASE WHEN r.status = 'open' THEN 0 ELSE 1 END, r.created_at DESC
+                    """,
+                    note_ids,
+                ).fetchall()
+                for rep in report_rows:
+                    item = db.report_row_to_dict(rep)
+                    item["reporterName"] = rep["reporter_name"] or ""
+                    item["reporterStudentId"] = rep["reporter_student_id"] or ""
+                    reports_by_note[rep["note_id"]].append(item)
+
+        grouped_items: list[dict] = []
+        for nrow in note_rows:
+            note_dict = db.note_row_to_dict(nrow, include_extracted_text=False)
+            reps = reports_by_note.get(nrow["id"], [])
+            open_reps = [r for r in reps if r["status"] == "open"]
+            reason_source = open_reps if open_reps else reps
+            unique_reasons: list[str] = []
+            for r in reason_source:
+                if r["reason"] not in unique_reasons:
+                    unique_reasons.append(r["reason"])
+            latest_report_at = reps[0]["createdAt"] if reps else note_dict["updatedAt"]
+            grouped_items.append(
+                {
+                    "note": note_dict,
+                    "openReportCount": len(open_reps),
+                    "totalReportCount": len(reps),
+                    "reasons": unique_reasons,
+                    "latestReportAt": latest_report_at,
+                    "reports": reps,
+                }
+            )
+
+        grouped_items.sort(
+            key=lambda item: (item["openReportCount"], item["totalReportCount"], item["latestReportAt"]),
+            reverse=True,
+        )
+
+        return {
+            "ok": True,
+            "view": view_mode,
+            "counts": {
+                "openReports": open_reports_count,
+                "flaggedNotes": flagged_notes_count,
+                "hiddenNotes": hidden_notes_count,
+                "removedNotes": removed_notes_count,
+            },
+            "items": grouped_items,
+        }
+
+    @app.get("/api/v1/admin/notes/{note_id}/preview")
+    async def admin_preview_note(
+        note_id: str,
+        admin_user: dict = Depends(require_admin),
+    ) -> Response:
+        with db.connect() as conn:
+            row = conn.execute(
+                "SELECT id, file_name, storage_rel_path FROM notes WHERE id = ?",
+                (note_id,),
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Contribution not found.")
+        if not row["storage_rel_path"]:
+            raise HTTPException(status_code=404, detail="No PDF file stored for this contribution.")
+        try:
+            pdf_bytes = read_note_pdf(cfg, row["storage_rel_path"])
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="PDF file is missing from storage.") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Could not read PDF file from storage.") from exc
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": download_filename_header(row["file_name"], inline=True),
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.post("/api/v1/admin/notes/{note_id}/moderate")
+    async def admin_moderate_note(
+        note_id: str,
+        request: Request,
+        body: ModerateNoteBody,
+    ) -> dict:
+        action = body.action.strip().lower()
+        if action not in ("hide", "remove", "restore"):
+            raise HTTPException(status_code=400, detail="action must be one of: hide, remove, restore.")
+        admin_user = require_fresh_admin(request) if action == "remove" else require_admin(request)
+        reason = body.reason.strip()[:400]
+        if action in ("hide", "remove") and len(reason) < 3:
+            raise HTTPException(status_code=400, detail="Please enter a moderation reason (at least 3 characters).")
+
+        visibility = "hidden" if action == "hide" else ("removed" if action == "remove" else "visible")
+        stored_reason = reason if action in ("hide", "remove") else ""
+        audit_reason = reason if action in ("hide", "remove") else "Restored note visibility"
+        now = _now_iso()
+
+        with db.connect() as conn:
+            existing = conn.execute("SELECT id FROM notes WHERE id = ?", (note_id,)).fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+            conn.execute(
+                "UPDATE notes SET visibility = ?, hidden_reason = ?, updated_at = ? WHERE id = ?",
+                (visibility, stored_reason, now, note_id),
+            )
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                f"note_{action}",
+                "note",
+                note_id,
+                reason=audit_reason[:200],
+                created_at=now,
+            )
+            updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        return {"ok": True, "note": db.note_row_to_dict(updated, include_extracted_text=False)}
+
+    @app.post("/api/v1/admin/reports/{report_id}/resolve")
+    async def admin_resolve_report(
+        report_id: str,
+        body: ResolveReportBody,
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        action = body.action.strip().lower()
+        if action not in ("resolve", "dismiss"):
+            raise HTTPException(status_code=400, detail="action must be one of: resolve, dismiss.")
+        status = "resolved" if action == "resolve" else "dismissed"
+        resolution_note = body.resolutionNote.strip()[:500]
+        now = _now_iso()
+
+        with db.connect() as conn:
+            existing = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Report not found.")
+            conn.execute(
+                """
+                UPDATE reports
+                SET status = ?, resolved_by = ?, resolved_at = ?, resolution_note = ?
+                WHERE id = ?
+                """,
+                (status, admin_user["id"], now, resolution_note, report_id),
+            )
+            audit_reason = f"note:{existing['note_id']}"
+            if resolution_note:
+                audit_reason = f"{audit_reason} — {resolution_note[:140]}"
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                f"report_{action}",
+                "report",
+                report_id,
+                reason=audit_reason[:200],
+                created_at=now,
+            )
+            updated = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+        return {"ok": True, "report": db.report_row_to_dict(updated)}
+
+    @app.post("/api/v1/admin/notes/{note_id}/takedown")
+    async def admin_copyright_takedown(
+        note_id: str,
+        body: TakedownNoteBody,
+        admin_user: dict = Depends(require_fresh_admin),
+    ) -> dict:
+        claimant_name = body.claimantName.strip()[:120]
+        claimant_contact = body.claimantContact.strip()[:200]
+        reason = body.reason.strip()[:400]
+        if len(claimant_name) < 2:
+            raise HTTPException(status_code=400, detail="Claimant name is required.")
+        if len(claimant_contact) < 3:
+            raise HTTPException(status_code=400, detail="Claimant contact is required.")
+        if len(reason) < 3:
+            raise HTTPException(status_code=400, detail="Takedown reason is required (at least 3 characters).")
+
+        now = _now_iso()
+        stored_hidden_reason = (
+            f"Copyright takedown: {reason} (Claimant: {claimant_name} | {claimant_contact})"
+        )
+
+        with db.connect() as conn:
+            existing = conn.execute("SELECT id FROM notes WHERE id = ?", (note_id,)).fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="Contribution not found.")
+            conn.execute(
+                "UPDATE notes SET visibility = 'hidden', hidden_reason = ?, updated_at = ? WHERE id = ?",
+                (stored_hidden_reason, now, note_id),
+            )
+            conn.execute(
+                """
+                UPDATE reports
+                SET status = 'resolved', resolved_by = ?, resolved_at = ?, resolution_note = ?
+                WHERE note_id = ? AND status = 'open'
+                """,
+                (admin_user["id"], now, f"Copyright takedown applied: {reason[:160]}", note_id),
+            )
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                "note_copyright_takedown",
+                "note",
+                note_id,
+                reason=f"Copyright takedown: {reason[:160]}",
+                created_at=now,
+            )
+            updated = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        return {"ok": True, "note": db.note_row_to_dict(updated, include_extracted_text=False)}
+
+    @app.delete("/api/v1/admin/notes/{note_id}")
+    async def admin_permanent_delete_note(
+        note_id: str,
+        confirm: str = Query(default=""),
+        admin_user: dict = Depends(require_fresh_admin),
+    ) -> dict:
+        if confirm != "PERMANENT_DELETE":
+            raise HTTPException(
+                status_code=400,
+                detail="Explicit confirmation (?confirm=PERMANENT_DELETE) is required for permanent deletion.",
+            )
+
+        with db.connect() as conn:
+            row = conn.execute(
+                "SELECT id, storage_rel_path FROM notes WHERE id = ?",
+                (note_id,),
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Contribution not found.")
+
+        rel_path = row["storage_rel_path"] or ""
+        if rel_path:
+            try:
+                delete_note_pdf(cfg, rel_path)
+            except Exception as exc:
+                with db.connect() as conn:
+                    db.write_audit_log(
+                        conn,
+                        admin_user["id"],
+                        "note_permanent_delete_failed",
+                        "note",
+                        note_id,
+                        reason="Storage deletion failed; note record preserved",
+                    )
+                raise HTTPException(
+                    status_code=502,
+                    detail="Could not delete PDF file from storage. The note record has been preserved so you can retry.",
+                ) from exc
+
+        now = _now_iso()
+        with db.connect() as conn:
+            conn.execute("DELETE FROM reports WHERE note_id = ?", (note_id,))
+            conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                "note_permanent_delete",
+                "note",
+                note_id,
+                reason="Permanent deletion confirmed",
+                created_at=now,
+            )
         return {"ok": True, "deleted": True, "id": note_id}
 
     @app.post("/api/v1/ai/analyze")
@@ -949,7 +1373,9 @@ def create_app(
             raise HTTPException(status_code=400, detail="noteId is required.")
 
         with db.connect() as conn:
-            row = conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'", (note_id,)
+            ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Contribution not found.")
 
@@ -1027,7 +1453,7 @@ def create_app(
         if not subject_assignments:
             raise HTTPException(status_code=403, detail="Faculty accounts can access all subjects.")
 
-        query = "SELECT * FROM notes WHERE subject_id = ? AND module_number = ?"
+        query = "SELECT * FROM notes WHERE subject_id = ? AND module_number = ? AND visibility = 'visible'"
         query_args: list[object] = [subject["id"], module["number"]]
         if not any(not item["section"] for item in subject_assignments):
             allowed_sections = list(dict.fromkeys(item["section"] for item in subject_assignments if item["section"]))

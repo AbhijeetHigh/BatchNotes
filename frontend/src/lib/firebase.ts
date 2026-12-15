@@ -1,5 +1,12 @@
 import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import { getAuth, type Auth } from "firebase/auth";
+import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  getAuth,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  type Auth,
+} from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "",
@@ -50,4 +57,33 @@ export function firebaseErrorMessage(error: unknown): string {
     "auth/cancelled-popup-request": "Another verification popup was opened. Complete or close it and try again.",
   };
   return map[code] || msg || "Authentication failed. Please try again.";
+}
+
+export function requiresPasswordForReauth(): boolean {
+  const currentUser = auth?.currentUser;
+  if (!currentUser) return false;
+  const hasPassword = currentUser.providerData.some((p) => p.providerId === "password");
+  const hasGoogle = currentUser.providerData.some((p) => p.providerId === "google.com") || !hasPassword;
+  return hasPassword && !hasGoogle;
+}
+
+export async function reauthenticateCurrentUser(password?: string): Promise<string> {
+  const currentUser = auth?.currentUser;
+  if (!currentUser) {
+    throw new Error("No active Firebase session found. Please sign in again.");
+  }
+  if (requiresPasswordForReauth()) {
+    const email = currentUser.email || "";
+    if (!email) throw new Error("Account email is unavailable for password verification.");
+    if (!password) throw new Error("Enter your current password to verify your identity.");
+    await reauthenticateWithCredential(currentUser, EmailAuthProvider.credential(email, password));
+  } else {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({
+      prompt: "select_account",
+      ...(currentUser.email ? { login_hint: currentUser.email } : {}),
+    });
+    await reauthenticateWithPopup(currentUser, provider);
+  }
+  return currentUser.getIdToken(true);
 }
