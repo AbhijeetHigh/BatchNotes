@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Eye, Pencil, RefreshCw, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import { Eye, Flag, Pencil, RefreshCw, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -10,6 +10,7 @@ import { useAuth } from "@/components/AuthContext";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import EqualizerLoader from "@/components/EqualizerLoader";
 import { PdfPreviewModal } from "@/components/PdfPreviewModal";
+import { ReportNoteModal } from "@/components/ReportNoteModal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SubjectSelect } from "@/components/SubjectSelect";
 import { useToast } from "@/components/ToastProvider";
@@ -46,6 +47,7 @@ function LibraryContent() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<NoteContribution | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [reportTarget, setReportTarget] = useState<NoteContribution | null>(null);
 
   const seqRef = useRef(0);
   const lastWrittenQueryRef = useRef<string | null>(null);
@@ -460,6 +462,14 @@ function LibraryContent() {
                           <Sparkles className="size-3.5" aria-hidden="true" />
                           Open in AI Desk
                         </Link>
+                        <button
+                          type="button"
+                          onClick={() => setReportTarget(n)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-1.5 font-medium text-fg-muted hover:bg-sunken hover:text-fg"
+                        >
+                          <Flag className="size-3.5 text-warning" aria-hidden="true" />
+                          Report
+                        </button>
                         {isOwner && (
                           <>
                             <button
@@ -490,7 +500,16 @@ function LibraryContent() {
         )}
       </PageEnter>
 
-      <PdfPreviewModal note={previewNote} onClose={() => setPreviewNote(null)} />
+      <PdfPreviewModal
+        note={previewNote}
+        onClose={() => setPreviewNote(null)}
+        onReport={(n) => setReportTarget(n)}
+      />
+
+      <ReportNoteModal
+        note={reportTarget}
+        onClose={() => setReportTarget(null)}
+      />
 
       {editTarget && (
         <div

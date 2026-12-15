@@ -55,6 +55,143 @@ export interface AiReview {
   originalPreserved: boolean;
 }
 
+export type NoteVisibility = "visible" | "hidden" | "removed";
+
+export type ReportReason =
+  | "copyright"
+  | "wrong/misleading"
+  | "inappropriate"
+  | "spam"
+  | "other";
+
+export type ReportStatus = "open" | "resolved" | "dismissed";
+
+export const REPORT_REASONS: Array<{
+  value: ReportReason;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "copyright",
+    label: "Copyright / Textbook Scan",
+    description: "Copyrighted book, paid question bank, or unauthorized scan.",
+  },
+  {
+    value: "wrong/misleading",
+    label: "Wrong or Misleading Content",
+    description: "Incorrect formulas, wrong subject/module, or deceptive notes.",
+  },
+  {
+    value: "inappropriate",
+    label: "Inappropriate Content",
+    description: "Harassment, NSFW material, or abusive language.",
+  },
+  {
+    value: "spam",
+    label: "Spam or Junk Upload",
+    description: "Empty pages, promotional links, or unrelated files.",
+  },
+  {
+    value: "other",
+    label: "Other Issue",
+    description: "Any other policy or quality concern.",
+  },
+];
+
+export interface NoteReport {
+  id: string;
+  noteId: string;
+  reporterUserId: string;
+  reporterName?: string;
+  reporterStudentId?: string;
+  reason: ReportReason | string;
+  details: string;
+  status: ReportStatus;
+  createdAt: string;
+  resolvedBy: string;
+  resolvedAt: string;
+  resolutionNote: string;
+}
+
+export interface ModerationQueueCounts {
+  openReports: number;
+  flaggedNotes: number;
+  hiddenNotes: number;
+  removedNotes: number;
+}
+
+export interface ModerationQueueItem {
+  note: NoteContribution;
+  openReportCount: number;
+  totalReportCount: number;
+  reasons: string[];
+  latestReportAt: string;
+  reports: NoteReport[];
+}
+
+export interface AdminStats {
+  totals: {
+    users: number;
+    students: number;
+    teachers: number;
+    notes: number;
+    visibleNotes: number;
+    hiddenNotes: number;
+    removedNotes: number;
+    storageBytes: number;
+    storageMb: number;
+    openReports: number;
+  };
+  uploadsPerDay: Array<{ date: string; count: number }>;
+  uploadsPerSubject: Array<{
+    subjectId: string;
+    code: string;
+    name: string;
+    shortName: string;
+    category: string;
+    count: number;
+  }>;
+  uploadsPerSection: Array<{ section: string; count: number }>;
+  aiOutcomes: {
+    verified: number;
+    correctionSuggested: number;
+    needsReview: number;
+    pending: number;
+  };
+  aiModes: {
+    liveAi: number;
+    heuristic: number;
+    unreviewed: number;
+  };
+}
+
+export interface AdminUserListItem {
+  id: string;
+  fullName: string;
+  role: "student" | "teacher";
+  studentId: string;
+  section: string;
+  suspended: boolean;
+  notesCount: number;
+  createdAt: string;
+}
+
+export interface AdminUserDetail extends StudentProfile {
+  suspended?: boolean;
+  suspendedReason?: string;
+  suspendedAt?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  adminUid: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  reason: string;
+  createdAt: string;
+}
+
 export interface NoteContribution {
   id: string;
   subjectId: string;
@@ -77,6 +214,8 @@ export interface NoteContribution {
   contributorSection: string;
   aiStatus: AiStatus;
   aiReview: AiReview | null;
+  visibility?: NoteVisibility;
+  hiddenReason?: string;
   createdAt: string;
   updatedAt: string;
 }

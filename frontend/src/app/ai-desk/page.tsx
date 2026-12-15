@@ -1,13 +1,14 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { Sparkles } from "lucide-react";
+import { Flag, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import EqualizerLoader from "@/components/EqualizerLoader";
+import { ReportNoteModal } from "@/components/ReportNoteModal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
 import { AnimatedHeadline } from "@/components/TypeMotion";
@@ -34,6 +35,7 @@ function AiDeskContent() {
   const [selectedId, setSelectedId] = useState("");
   const [selectedNote, setSelectedNote] = useState<NoteContribution | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [reportTarget, setReportTarget] = useState<NoteContribution | null>(null);
   const [deskTab, setDeskTab] = useState<"inspect" | "synthesize">(requestedId ? "inspect" : "synthesize");
 
   const [synthBusyKey, setSynthBusyKey] = useState("");
@@ -229,7 +231,17 @@ function AiDeskContent() {
                         {formatDate(selectedNote.createdAt)}
                       </p>
                     </div>
-                    <StatusBadge status={selectedNote.aiStatus} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={selectedNote.aiStatus} />
+                      <button
+                        type="button"
+                        onClick={() => setReportTarget(selectedNote)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg-muted hover:bg-sunken hover:text-fg"
+                      >
+                        <Flag className="size-3.5 text-warning" aria-hidden="true" />
+                        Report this note
+                      </button>
+                    </div>
                   </div>
 
                   {analyzing && (
@@ -292,7 +304,17 @@ function AiDeskContent() {
                             <span className="text-xs font-bold text-indigo">
                               AI Verification &amp; Rectified Output
                             </span>
-                            <StatusBadge status={selectedNote.aiStatus} />
+                            <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={selectedNote.aiStatus} />
+                      <button
+                        type="button"
+                        onClick={() => setReportTarget(selectedNote)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg-muted hover:bg-sunken hover:text-fg"
+                      >
+                        <Flag className="size-3.5 text-warning" aria-hidden="true" />
+                        Report this note
+                      </button>
+                    </div>
                           </div>
                           <p className="text-xs leading-relaxed text-fg">{selectedNote.aiReview.summary}</p>
                           <p className="mt-2 text-xs leading-relaxed text-fg-muted">
@@ -429,6 +451,7 @@ function AiDeskContent() {
           )}
         </AnimatePresence>
       </PageEnter>
+      <ReportNoteModal note={reportTarget} onClose={() => setReportTarget(null)} />
     </AppShell>
   );
 }

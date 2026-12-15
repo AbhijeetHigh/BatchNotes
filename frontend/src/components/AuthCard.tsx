@@ -44,12 +44,9 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       const credential = await signInWithPopup(auth, provider);
-      const email = (credential.user.email || "").trim().toLowerCase();
-      const allowedDomain = email.endsWith("@tint.edu.in") || email.endsWith("@tict.edu.in");
-
-      if (!credential.user.emailVerified || !allowedDomain) {
+      if (!credential.user.emailVerified) {
         await signOut();
-        throw new Error("Access is restricted to verified @tint.edu.in student and @tict.edu.in faculty Google accounts.");
+        throw new Error("Your Google account email must be verified before signing in.");
       }
 
       const result = await syncProfile();

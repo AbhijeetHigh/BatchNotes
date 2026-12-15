@@ -1,9 +1,17 @@
 import { auth } from "./firebase";
 import {
   MAKAUT_2026_FALLBACK,
+  type AdminStats,
+  type AdminUserDetail,
+  type AdminUserListItem,
+  type AuditLogEntry,
+  type ModerationQueueCounts,
+  type ModerationQueueItem,
   type ModuleDocument,
   type NoteContribution,
+  type NoteReport,
   type NoteStats,
+  type ReportReason,
   type StudentProfile,
   type Subject,
 } from "./subjects";
@@ -298,6 +306,95 @@ export async function fetchMe(user?: import("firebase/auth").User | null) {
     needsAgeConfirmation?: boolean;
     policyVersion?: string;
   }>("/auth/me", {}, user);
+}
+
+export async function fetchAdminMe(user?: import("firebase/auth").User | null) {
+  return apiRequest<{ is_admin: boolean }>("/admin/me", {}, user);
+}
+
+export async function fetchAdminStats() {
+  return apiRequest<{
+    cached: boolean;
+    generatedAt: string;
+    cacheTtlSeconds: number;
+    stats: AdminStats;
+  }>("/admin/stats");
+}
+
+export async function fetchAdminUsers(params?: {
+  q?: string;
+  status?: "all" | "active" | "suspended";
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.q?.trim()) qs.set("q", params.q.trim());
+  if (params?.status && params.status !== "all") qs.set("status", params.status);
+  qs.set("page", String(params?.page ?? 1));
+  qs.set("limit", String(params?.limit ?? 20));
+  return apiRequest<{
+    items: AdminUserListItem[];
+    total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }>(`/admin/users?${qs.toString()}`);
+}
+
+export async function fetchAdminUserDetail(userId: string) {
+  return apiRequest<{
+    user: AdminUserDetail;
+    notes: NoteContribution[];
+  }>(`/admin/users/${encodeURIComponent(userId)}`);
+}
+
+export async function suspendAdminUser(
+  userId: string,
+  payload: { action: "suspend" | "unsuspend"; reason: string },
+) {
+  return apiRequest<{ user: AdminUserDetail }>(
+    `/admin/users/${encodeURIComponent(userId)}/suspend`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function deleteAdminUser(userId: string) {
+  const res = await apiRequest<{
+    deleted: boolean;
+    deletedNotesCount: number;
+    deletedFilesCount: number;
+  }>(`/admin/users/${encodeURIComponent(userId)}?confirm=PERMANENT_DELETE`, {
+    method: "DELETE",
+  });
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
+export async function fetchAdminAuditLog(params?: {
+  page?: number;
+  limit?: number;
+  action?: string;
+  targetType?: string;
+}) {
+  const qs = new URLSearchParams();
+  qs.set("page", String(params?.page ?? 1));
+  qs.set("limit", String(params?.limit ?? 25));
+  if (params?.action?.trim()) qs.set("action", params.action.trim());
+  if (params?.targetType?.trim()) qs.set("targetType", params.targetType.trim());
+  return apiRequest<{
+    items: AuditLogEntry[];
+    total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+    filters: {
+      actions: string[];
+      targetTypes: string[];
+    };
+  }>(`/admin/audit?${qs.toString()}`);
 }
 
 export async function saveProfile(payload: {
@@ -602,6 +699,85 @@ export async function synthesizeModule(subjectId: string, moduleNumber: number) 
     method: "POST",
     body: JSON.stringify({ subjectId, moduleNumber }),
   });
+}
+
+export async function reportNote(
+  noteId: string,
+  payload: { reason: ReportReason; details: string },
+) {
+  return apiRequest<{ report: NoteReport }>(`/notes/${encodeURIComponent(noteId)}/report`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchAdminPdfPreviewUrl(
+  noteId: string,
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const res = await fetchAuthorizedBlob(`/admin/notes/${encodeURIComponent(noteId)}/preview`);
+  if (!res.ok) return res;
+  const pdfBlob =
+    res.blob.type === "application/pdf" ? res.blob : new Blob([res.blob], { type: "application/pdf" });
+  return { ok: true, url: URL.createObjectURL(pdfBlob) };
+}
+
+export async function fetchModerationQueue(view: "open" | "hidden" | "all" = "open") {
+  return apiRequest<{
+    view: string;
+    counts: ModerationQueueCounts;
+    items: ModerationQueueItem[];
+  }>(`/admin/moderation?view=${encodeURIComponent(view)}`);
+}
+
+export async function moderateNote(
+  noteId: string,
+  payload: { action: "hide" | "remove" | "restore"; reason: string },
+) {
+  const res = await apiRequest<{ note: NoteContribution }>(
+    `/admin/notes/${encodeURIComponent(noteId)}/moderate`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
+export async function resolveReport(
+  reportId: string,
+  payload: { action: "resolve" | "dismiss"; resolutionNote?: string },
+) {
+  return apiRequest<{ report: NoteReport }>(`/admin/reports/${encodeURIComponent(reportId)}/resolve`, {
+    method: "POST",
+    body: JSON.stringify({ action: payload.action, resolutionNote: payload.resolutionNote ?? "" }),
+  });
+}
+
+export async function copyrightTakedownNote(
+  noteId: string,
+  payload: { claimantName: string; claimantContact: string; reason: string },
+) {
+  const res = await apiRequest<{ note: NoteContribution }>(
+    `/admin/notes/${encodeURIComponent(noteId)}/takedown`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
+}
+
+export async function permanentDeleteAdminNote(noteId: string) {
+  const res = await apiRequest<{ deleted: boolean; id: string }>(
+    `/admin/notes/${encodeURIComponent(noteId)}?confirm=PERMANENT_DELETE`,
+    {
+      method: "DELETE",
+    },
+  );
+  if (res.ok) invalidateNotesCache();
+  return res;
 }
 
 export async function deleteAccount(options?: {

@@ -1,8 +1,8 @@
 "use client";
 
-import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Flag } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchPdfPreviewUrl } from "@/lib/api";
+import { fetchAdminPdfPreviewUrl, fetchPdfPreviewUrl } from "@/lib/api";
 import type { NoteContribution } from "@/lib/subjects";
 import { formatFileSize } from "@/lib/utils";
 import { useAuth } from "@/components/AuthContext";
@@ -47,10 +47,12 @@ function loadPdfJs(): Promise<NonNullable<Window["pdfjsLib"]>> {
 interface PdfPreviewModalProps {
   note: NoteContribution | null;
   onClose: () => void;
+  adminPreview?: boolean;
+  onReport?: (note: NoteContribution) => void;
 }
 
 /** Authenticated, canvas-based PDF viewer. It does not expose the browser's native PDF toolbar. */
-export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
+export function PdfPreviewModal({ note, onClose, adminPreview = false, onReport }: PdfPreviewModalProps) {
   const { user } = useAuth();
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -76,7 +78,8 @@ export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
     setLoading(true);
     setError("");
     setBlobUrl(null);
-    fetchPdfPreviewUrl(note.id).then((res) => {
+    const loaderFn = adminPreview ? fetchAdminPdfPreviewUrl : fetchPdfPreviewUrl;
+    loaderFn(note.id).then((res) => {
       if (!active) {
         if (res.ok) URL.revokeObjectURL(res.url);
         return;
@@ -189,6 +192,16 @@ export function PdfPreviewModal({ note, onClose }: PdfPreviewModalProps) {
             <p className="truncate text-xs text-fg-muted">{note.fileName} ({formatFileSize(note.fileSizeBytes)}) · {note.subjectCode} Module {note.moduleNumber}</p>
           </div>
           <div className="flex items-center gap-2">
+            {!adminPreview && onReport && (
+              <button
+                type="button"
+                onClick={() => onReport(note)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg-muted hover:bg-sunken hover:text-fg"
+              >
+                <Flag className="size-3.5 text-warning" aria-hidden="true" />
+                Report
+              </button>
+            )}
             <span className="rounded-full border border-border bg-sunken px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-fg-muted">View only</span>
             <button type="button" onClick={onClose} aria-label="Close PDF preview" className="rounded-lg border border-border p-1.5 text-fg-muted hover:bg-sunken hover:text-fg"><X className="size-4" aria-hidden="true" /></button>
           </div>

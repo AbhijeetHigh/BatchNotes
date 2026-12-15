@@ -11,10 +11,14 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  ShieldCheck,
   Sparkles,
+  Flag,
+  ScrollText,
   Sun,
   Upload,
   User,
+  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -65,6 +69,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
     loading,
     needsProfileCompletion,
     needsAgeConfirmation,
+    isAdmin,
     backendError,
     signOut,
     refreshProfile,
@@ -75,7 +80,21 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dark, setDark] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const navGroups = user?.role === "teacher" ? TEACHER_NAV_GROUPS : STUDENT_NAV_GROUPS;
+  const baseNavGroups = user?.role === "teacher" ? TEACHER_NAV_GROUPS : STUDENT_NAV_GROUPS;
+  const navGroups = isAdmin
+    ? [
+        ...baseNavGroups,
+        {
+          heading: "Admin",
+          items: [
+            { label: "Admin Console", href: "/admin", icon: ShieldCheck },
+            { label: "Moderation", href: "/admin/moderation", icon: Flag },
+            { label: "Users", href: "/admin/users", icon: Users },
+            { label: "Audit Log", href: "/admin/audit", icon: ScrollText },
+          ],
+        },
+      ]
+    : baseNavGroups;
 
   useEffect(() => {
     const saved = localStorage.getItem("batchnotes_theme") === "dark";

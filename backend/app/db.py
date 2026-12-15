@@ -1,6 +1,9 @@
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 from pathlib import Path
+import secrets
 import sqlite3
 from typing import Iterator
 
@@ -54,6 +57,9 @@ class Database:
                     age_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
                     age_confirmed_at TEXT NOT NULL DEFAULT '',
                     policy_version_accepted TEXT NOT NULL DEFAULT '',
+                    suspended BOOLEAN NOT NULL DEFAULT FALSE,
+                    suspended_reason TEXT NOT NULL DEFAULT '',
+                    suspended_at TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )""",
@@ -63,6 +69,10 @@ class Database:
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed BOOLEAN NOT NULL DEFAULT FALSE",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed_at TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS policy_version_accepted TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS suspended BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS suspended_reason TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE students ADD COLUMN IF NOT EXISTS suspended_at TEXT NOT NULL DEFAULT ''",
+                "CREATE INDEX IF NOT EXISTS idx_students_suspended ON students(suspended)",
                 """CREATE TABLE IF NOT EXISTS notes (
                     id TEXT PRIMARY KEY,
                     subject_id TEXT NOT NULL,
@@ -84,9 +94,40 @@ class Database:
                     contributor_section TEXT NOT NULL,
                     ai_status TEXT NOT NULL,
                     ai_review_json TEXT,
+                    visibility TEXT NOT NULL DEFAULT 'visible',
+                    hidden_reason TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )""",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'visible'",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS hidden_reason TEXT NOT NULL DEFAULT ''",
+                "CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)",
+                """CREATE TABLE IF NOT EXISTS reports (
+                    id TEXT PRIMARY KEY,
+                    note_id TEXT NOT NULL,
+                    reporter_user_id TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at TEXT NOT NULL,
+                    resolved_by TEXT NOT NULL DEFAULT '',
+                    resolved_at TEXT NOT NULL DEFAULT '',
+                    resolution_note TEXT NOT NULL DEFAULT ''
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status)",
+                "CREATE INDEX IF NOT EXISTS idx_reports_note ON reports(note_id)",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open_unique
+                    ON reports(note_id, reporter_user_id) WHERE status = 'open'""",
+                """CREATE TABLE IF NOT EXISTS audit_log (
+                    id TEXT PRIMARY KEY,
+                    admin_uid TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    target_type TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at)",
                 """CREATE TABLE IF NOT EXISTS module_documents (
                     id TEXT PRIMARY KEY,
                     subject_id TEXT NOT NULL,
@@ -148,6 +189,9 @@ class Database:
                         age_confirmed INTEGER NOT NULL DEFAULT 0,
                         age_confirmed_at TEXT NOT NULL DEFAULT '',
                         policy_version_accepted TEXT NOT NULL DEFAULT '',
+                        suspended INTEGER NOT NULL DEFAULT 0,
+                        suspended_reason TEXT NOT NULL DEFAULT '',
+                        suspended_at TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
@@ -175,9 +219,39 @@ class Database:
                         contributor_section TEXT NOT NULL,
                         ai_status TEXT NOT NULL,
                         ai_review_json TEXT,
+                        visibility TEXT NOT NULL DEFAULT 'visible',
+                        hidden_reason TEXT NOT NULL DEFAULT '',
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL
                     );
+
+                    CREATE TABLE IF NOT EXISTS reports (
+                        id TEXT PRIMARY KEY,
+                        note_id TEXT NOT NULL,
+                        reporter_user_id TEXT NOT NULL,
+                        reason TEXT NOT NULL,
+                        details TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'open',
+                        created_at TEXT NOT NULL,
+                        resolved_by TEXT NOT NULL DEFAULT '',
+                        resolved_at TEXT NOT NULL DEFAULT '',
+                        resolution_note TEXT NOT NULL DEFAULT ''
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status);
+                    CREATE INDEX IF NOT EXISTS idx_reports_note ON reports(note_id);
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open_unique
+                        ON reports(note_id, reporter_user_id) WHERE status = 'open';
+
+                    CREATE TABLE IF NOT EXISTS audit_log (
+                        id TEXT PRIMARY KEY,
+                        admin_uid TEXT NOT NULL,
+                        action TEXT NOT NULL,
+                        target_type TEXT NOT NULL,
+                        target_id TEXT NOT NULL,
+                        reason TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at);
 
                     CREATE TABLE IF NOT EXISTS module_documents (
                         id TEXT PRIMARY KEY,
@@ -232,6 +306,19 @@ class Database:
                     conn.execute("ALTER TABLE students ADD COLUMN age_confirmed_at TEXT NOT NULL DEFAULT ''")
                 if "policy_version_accepted" not in columns:
                     conn.execute("ALTER TABLE students ADD COLUMN policy_version_accepted TEXT NOT NULL DEFAULT ''")
+                if "suspended" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0")
+                if "suspended_reason" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN suspended_reason TEXT NOT NULL DEFAULT ''")
+                if "suspended_at" not in columns:
+                    conn.execute("ALTER TABLE students ADD COLUMN suspended_at TEXT NOT NULL DEFAULT ''")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_students_suspended ON students(suspended)")
+                note_columns = {row["name"] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
+                if "visibility" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'visible'")
+                if "hidden_reason" not in note_columns:
+                    conn.execute("ALTER TABLE notes ADD COLUMN hidden_reason TEXT NOT NULL DEFAULT ''")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_notes_visibility ON notes(visibility)")
 
     @contextmanager
     def connect(self) -> Iterator:
@@ -277,6 +364,9 @@ class Database:
             "ageConfirmed": bool(row["age_confirmed"]),
             "ageConfirmedAt": row["age_confirmed_at"],
             "policyVersionAccepted": row["policy_version_accepted"],
+            "suspended": bool(row["suspended"]),
+            "suspendedReason": row["suspended_reason"],
+            "suspendedAt": row["suspended_at"],
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }
@@ -325,6 +415,8 @@ class Database:
             "contributorSection": row["contributor_section"],
             "aiStatus": row["ai_status"],
             "aiReview": json.loads(row["ai_review_json"]) if row["ai_review_json"] else None,
+            "visibility": row["visibility"],
+            "hiddenReason": row["hidden_reason"],
             "createdAt": row["created_at"],
             "updatedAt": row["updated_at"],
         }
@@ -332,10 +424,61 @@ class Database:
             out["extractedPdfText"] = row["extracted_pdf_text"]
         return out
 
+    @staticmethod
+    def report_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "noteId": row["note_id"],
+            "reporterUserId": row["reporter_user_id"],
+            "reason": row["reason"],
+            "details": row["details"],
+            "status": row["status"],
+            "createdAt": row["created_at"],
+            "resolvedBy": row["resolved_by"],
+            "resolvedAt": row["resolved_at"],
+            "resolutionNote": row["resolution_note"],
+        }
+
+    @staticmethod
+    def write_audit_log(
+        conn,
+        admin_uid: str,
+        action: str,
+        target_type: str,
+        target_id: str,
+        reason: str = "",
+        created_at: str = "",
+    ) -> str:
+        entry_id = f"audit_{secrets.token_hex(8)}"
+        conn.execute(
+            """
+            INSERT INTO audit_log (id, admin_uid, action, target_type, target_id, reason, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (entry_id, admin_uid, action, target_type, target_id, reason.strip()[:500], created_at),
+        )
+        return entry_id
+
+    @staticmethod
+    def audit_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "adminUid": row["admin_uid"],
+            "action": row["action"],
+            "targetType": row["target_type"],
+            "targetId": row["target_id"],
+            "reason": row["reason"],
+            "createdAt": row["created_at"],
+        }
+
+    @staticmethod
+    def anonymize_user_reference(uid: str) -> str:
+        return f"deleted:{hashlib.sha256(uid.encode('utf-8')).hexdigest()[:12]}"
+
     def get_stats(self, user_id: str) -> dict:
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT ai_status, subject_id, contributor_section, contributor_id FROM notes"
+                "SELECT ai_status, subject_id, contributor_section, contributor_id FROM notes WHERE visibility = 'visible'"
             ).fetchall()
 
         by_subject = {s["id"]: 0 for s in SUBJECTS}
@@ -371,4 +514,154 @@ class Database:
             "sectionCount": len(SECTIONS),
             "bySubject": by_subject,
             "bySection": by_section,
+        }
+
+    def get_admin_stats(self) -> dict:
+        today_utc = datetime.now(timezone.utc).date()
+        start_day = (today_utc - timedelta(days=29)).isoformat()
+
+        with self.connect() as conn:
+            user_row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_users,
+                    COALESCE(SUM(CASE WHEN role = 'teacher' THEN 1 ELSE 0 END), 0) AS teachers_count
+                FROM students
+                """
+            ).fetchone()
+
+            note_totals_row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_notes,
+                    COALESCE(SUM(CASE WHEN visibility = 'visible' THEN 1 ELSE 0 END), 0) AS visible_notes,
+                    COALESCE(SUM(CASE WHEN visibility = 'hidden' THEN 1 ELSE 0 END), 0) AS hidden_notes,
+                    COALESCE(SUM(CASE WHEN visibility = 'removed' THEN 1 ELSE 0 END), 0) AS removed_notes,
+                    COALESCE(SUM(CASE WHEN storage_rel_path != '' THEN file_size_bytes ELSE 0 END), 0) AS storage_bytes
+                FROM notes
+                """
+            ).fetchone()
+
+            open_reports_row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM reports WHERE status = 'open'"
+            ).fetchone()
+
+            daily_rows = conn.execute(
+                """
+                SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS cnt
+                FROM notes
+                WHERE SUBSTR(created_at, 1, 10) >= ?
+                GROUP BY SUBSTR(created_at, 1, 10)
+                """,
+                (start_day,),
+            ).fetchall()
+
+            subject_rows = conn.execute(
+                "SELECT subject_id, COUNT(*) AS cnt FROM notes GROUP BY subject_id"
+            ).fetchall()
+
+            section_rows = conn.execute(
+                "SELECT contributor_section, COUNT(*) AS cnt FROM notes GROUP BY contributor_section"
+            ).fetchall()
+
+            ai_rows = conn.execute(
+                """
+                SELECT
+                    ai_status,
+                    CASE
+                        WHEN ai_review_json LIKE '%"mode":"live-%'
+                          OR ai_review_json LIKE '%"mode": "live-%' THEN 'live'
+                        WHEN ai_review_json LIKE '%"mode":"server-heuristic%'
+                          OR ai_review_json LIKE '%"mode": "server-heuristic%' THEN 'heuristic'
+                        ELSE 'unreviewed'
+                    END AS check_mode,
+                    COUNT(*) AS cnt
+                FROM notes
+                GROUP BY ai_status, check_mode
+                """
+            ).fetchall()
+
+        total_users = int(user_row["total_users"])
+        teachers_count = int(user_row["teachers_count"])
+        storage_bytes = int(note_totals_row["storage_bytes"])
+        storage_mb = round(storage_bytes / (1024 * 1024), 2)
+
+        day_map = {str(r["day"]): int(r["cnt"]) for r in daily_rows if r["day"]}
+        uploads_per_day = [
+            {
+                "date": (today_utc - timedelta(days=offset)).isoformat(),
+                "count": day_map.get((today_utc - timedelta(days=offset)).isoformat(), 0),
+            }
+            for offset in range(29, -1, -1)
+        ]
+
+        subj_map = {str(r["subject_id"]): int(r["cnt"]) for r in subject_rows if r["subject_id"]}
+        uploads_per_subject = [
+            {
+                "subjectId": s["id"],
+                "code": s["code"],
+                "name": s["name"],
+                "shortName": s["shortName"],
+                "category": s["category"],
+                "count": subj_map.get(s["id"], 0),
+            }
+            for s in SUBJECTS
+        ]
+
+        sec_map = {str(r["contributor_section"]): int(r["cnt"]) for r in section_rows if r["contributor_section"]}
+        known_sections = list(SECTIONS)
+        uploads_per_section = [{"section": sec, "count": sec_map.get(sec, 0)} for sec in known_sections]
+        for sec, cnt in sec_map.items():
+            if sec not in known_sections:
+                uploads_per_section.append({"section": sec, "count": cnt})
+
+        verified = correction = review = pending = 0
+        live_ai = heuristic = unreviewed = 0
+        for row in ai_rows:
+            cnt = int(row["cnt"])
+            st = row["ai_status"]
+            mode = row["check_mode"]
+            if st == STATUS_VERIFIED:
+                verified += cnt
+            elif st == STATUS_CORRECTION:
+                correction += cnt
+            elif st == STATUS_NEEDS_REVIEW:
+                review += cnt
+            else:
+                pending += cnt
+
+            if mode == "live":
+                live_ai += cnt
+            elif mode == "heuristic":
+                heuristic += cnt
+            else:
+                unreviewed += cnt
+
+        return {
+            "totals": {
+                "users": total_users,
+                "students": max(0, total_users - teachers_count),
+                "teachers": teachers_count,
+                "notes": int(note_totals_row["total_notes"]),
+                "visibleNotes": int(note_totals_row["visible_notes"]),
+                "hiddenNotes": int(note_totals_row["hidden_notes"]),
+                "removedNotes": int(note_totals_row["removed_notes"]),
+                "storageBytes": storage_bytes,
+                "storageMb": storage_mb,
+                "openReports": int(open_reports_row["cnt"]),
+            },
+            "uploadsPerDay": uploads_per_day,
+            "uploadsPerSubject": uploads_per_subject,
+            "uploadsPerSection": uploads_per_section,
+            "aiOutcomes": {
+                "verified": verified,
+                "correctionSuggested": correction,
+                "needsReview": review,
+                "pending": pending,
+            },
+            "aiModes": {
+                "liveAi": live_ai,
+                "heuristic": heuristic,
+                "unreviewed": unreviewed,
+            },
         }
