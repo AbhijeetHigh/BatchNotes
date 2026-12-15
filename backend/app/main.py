@@ -205,6 +205,21 @@ def create_app(
         detail = f"{field}: {msg}" if field else str(msg)
         return JSONResponse(status_code=400, content={"ok": False, "error": detail})
 
+    def _is_admin_identity(
+        uid: str,
+        email: str,
+        email_verified: bool,
+        sign_in_provider: str | None,
+    ) -> bool:
+        if uid and uid in cfg.admin_uids:
+            return True
+        return (
+            sign_in_provider == "google.com"
+            and email_verified is True
+            and bool(email)
+            and email.lower() in cfg.admin_emails
+        )
+
     def _authenticate_request(
         request: Request,
         auto_provision_teacher: bool = True,
@@ -221,7 +236,8 @@ def create_app(
         email = str(claims.get("email") or "").strip().lower()
         name = str(claims.get("name") or "").strip() or (email.split("@")[0] if "@" in email else "College User")
 
-        # A verified college email is the sole source of the student/faculty role.
+        # A verified college email is the primary source of student/faculty roles;
+        # explicitly allowlisted verified Google admin accounts are permitted without student domain onboarding.
         firebase_claims = claims.get("firebase")
         sign_in_provider = firebase_claims.get("sign_in_provider") if isinstance(firebase_claims, dict) else None
         if sign_in_provider != "google.com":
@@ -229,9 +245,15 @@ def create_app(
         if claims.get("email_verified") is not True or "@" not in email:
             raise HTTPException(status_code=403, detail="Use a verified college Google account to access BatchNotes.")
         email_domain = email.rsplit("@", 1)[1]
+        is_allowlisted_admin = _is_admin_identity(
+            uid,
+            email,
+            claims.get("email_verified") is True,
+            sign_in_provider,
+        )
         if email_domain == cfg.student_email_domain:
             role = "student"
-        elif email_domain == cfg.teacher_email_domain:
+        elif email_domain == cfg.teacher_email_domain or is_allowlisted_admin:
             role = "teacher"
         else:
             raise HTTPException(status_code=403, detail="Only authorised @tint.edu.in student and @tict.edu.in faculty accounts can access BatchNotes.")
@@ -301,7 +323,10 @@ def create_app(
     def _require_admin_from_request(request: Request) -> tuple[dict, dict, str]:
         claims, user, raw_token = _authenticate_request(request, auto_provision_teacher=False)
         uid = str(claims["sub"]).strip()
-        if uid not in cfg.admin_uids:
+        email = str(claims.get("email") or "").strip().lower()
+        firebase_claims = claims.get("firebase")
+        sign_in_provider = firebase_claims.get("sign_in_provider") if isinstance(firebase_claims, dict) else None
+        if not _is_admin_identity(uid, email, claims.get("email_verified") is True, sign_in_provider):
             raise HTTPException(status_code=403, detail="Access denied.")
         return claims, user, raw_token
 
@@ -411,7 +436,13 @@ def create_app(
     async def get_admin_me(request: Request) -> dict:
         claims, _user, _raw_token = _authenticate_request(request, auto_provision_teacher=False)
         uid = str(claims["sub"]).strip()
-        return {"ok": True, "is_admin": uid in cfg.admin_uids}
+        email = str(claims.get("email") or "").strip().lower()
+        firebase_claims = claims.get("firebase")
+        sign_in_provider = firebase_claims.get("sign_in_provider") if isinstance(firebase_claims, dict) else None
+        return {
+            "ok": True,
+            "is_admin": _is_admin_identity(uid, email, claims.get("email_verified") is True, sign_in_provider),
+        }
 
     @app.get("/api/v1/admin/status")
     async def get_admin_status(admin_user: dict = Depends(require_admin)) -> dict:

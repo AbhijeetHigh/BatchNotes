@@ -198,3 +198,76 @@ def test_admin_destructive_action_requires_fresh_auth_within_30_minutes(tmp_path
     ok_res = client.post("/api/v1/admin/destructive-probe", headers={"Authorization": f"Bearer {fresh_admin_tok}"})
     assert ok_res.status_code == 200
     assert ok_res.json()["adminUid"] == "uid_admin_1"
+
+
+def test_admin_emails_allowlist_and_env_configuration(tmp_path: Path, monkeypatch) -> None:
+    # Settings.from_env() fails closed when ADMIN_EMAILS is unset and parses ADMIN_EMAILS cleanly when set.
+    monkeypatch.delenv("ADMIN_EMAILS", raising=False)
+    monkeypatch.setenv("BATCHNOTES_BACKEND_DIR", str(tmp_path))
+    empty_cfg = Settings.from_env(tmp_path)
+    assert empty_cfg.admin_emails == ()
+
+    monkeypatch.setenv("ADMIN_EMAILS", "admin1@example.com, Admin2@Example.com ")
+    parsed_cfg = Settings.from_env(tmp_path)
+    assert parsed_cfg.admin_emails == ("admin1@example.com", "admin2@example.com")
+
+    priv, pub = _generate_rsa_pair()
+    cfg = _make_settings(
+        tmp_path,
+        admin_uids=(),
+        admin_emails=("admin1@example.com", "admin2@example.com"),
+    )
+    verifier = FirebaseVerifier(cfg.firebase_project_id, fixed_keys={"test-kid": pub})
+    app = app_main.create_app(cfg, verifier=verifier)
+    client = TestClient(app)
+    now = int(datetime.now(timezone.utc).timestamp())
+
+    admin1_tok = _mint_id_token(
+        priv,
+        project_id=cfg.firebase_project_id,
+        uid="uid_admin_email_1",
+        email="admin1@example.com",
+        name="Admin One",
+        auth_time=now,
+    )
+    admin2_tok = _mint_id_token(
+        priv,
+        project_id=cfg.firebase_project_id,
+        uid="uid_admin_email_2",
+        email="admin2@example.com",
+        name="Admin Two",
+        auth_time=now,
+    )
+    outsider_gmail_tok = _mint_id_token(
+        priv,
+        project_id=cfg.firebase_project_id,
+        uid="uid_outsider",
+        email="someone.else@gmail.com",
+        name="Outsider",
+        auth_time=now,
+    )
+
+    for admin_tok in (admin1_tok, admin2_tok):
+        me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert me.status_code == 200
+        assert me.json()["needsProfileCompletion"] is False
+
+        admin_me = client.get("/api/v1/admin/me", headers={"Authorization": f"Bearer {admin_tok}"})
+        assert admin_me.status_code == 200
+        assert admin_me.json()["is_admin"] is True
+        assert (
+            client.get("/api/v1/admin/status", headers={"Authorization": f"Bearer {admin_tok}"}).status_code
+            == 200
+        )
+
+    # Non-allowlisted personal Gmail remains completely blocked with 403.
+    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {outsider_gmail_tok}"}).status_code == 403
+    assert client.get("/api/v1/admin/me", headers={"Authorization": f"Bearer {outsider_gmail_tok}"}).status_code == 403
+    assert client.get("/api/v1/admin/status", headers={"Authorization": f"Bearer {outsider_gmail_tok}"}).status_code == 403
+
+    # Removing an email from admin_emails immediately revokes access even if a DB row exists.
+    revoked_cfg = _make_settings(tmp_path, admin_uids=(), admin_emails=())
+    revoked_app = app_main.create_app(revoked_cfg, verifier=verifier)
+    revoked_client = TestClient(revoked_app)
+    assert revoked_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {admin1_tok}"}).status_code == 403
+    assert revoked_client.get("/api/v1/admin/status", headers={"Authorization": f"Bearer {admin1_tok}"}).status_code == 403

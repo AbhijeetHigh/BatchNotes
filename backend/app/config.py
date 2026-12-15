@@ -33,6 +33,7 @@ class Settings:
     report_rate_window_seconds: int = 60
     policy_version: str = "2026-12-15"
     admin_uids: tuple[str, ...] = ()
+    admin_emails: tuple[str, ...] = ()
     admin_reauth_max_age_seconds: int = 1800
     admin_stats_cache_ttl_seconds: int = 60
 
@@ -58,6 +59,10 @@ class Settings:
         origins = tuple(o.strip() for o in raw_origins.split(",") if o.strip()) or ("*",)
         raw_admins = os.getenv("ADMIN_UIDS", "").strip()
         admins = tuple(uid.strip() for uid in raw_admins.split(",") if uid.strip())
+        raw_admin_emails = os.getenv("ADMIN_EMAILS", "").strip()
+        admin_emails = tuple(
+            addr.strip().lower() for addr in raw_admin_emails.split(",") if addr.strip() and "@" in addr
+        )
         return cls(
             port=int(os.getenv("PORT", "8000")),
             data_dir=backend_root / "data",
@@ -84,6 +89,7 @@ class Settings:
             report_rate_window_seconds=max(10, int(os.getenv("REPORT_RATE_WINDOW_SECONDS", "60"))),
             policy_version=os.getenv("POLICY_VERSION", "2026-12-15").strip() or "2026-12-15",
             admin_uids=admins,
+            admin_emails=admin_emails,
             admin_reauth_max_age_seconds=max(60, int(os.getenv("ADMIN_REAUTH_MAX_AGE_SECONDS", "1800"))),
             admin_stats_cache_ttl_seconds=max(1, int(os.getenv("ADMIN_STATS_CACHE_TTL_SECONDS", "60"))),
         )

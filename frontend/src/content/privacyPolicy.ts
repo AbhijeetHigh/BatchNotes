@@ -124,9 +124,9 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
           "Provides Google OAuth login and signs Firebase ID tokens. The backend downloads Google public X.509 certificates to verify ID tokens and calls Firebase Identity Toolkit Admin APIs (accounts:update for account suspension/re-enablement and accounts:delete during account removal).",
       },
       {
-        label: "Allowlisted Platform Operators (ADMIN_UIDS)",
+        label: "Allowlisted Platform Operators (ADMIN_UIDS / ADMIN_EMAILS)",
         detail:
-          "Designated administrators verified via Firebase ID tokens and a server-side UID allowlist may inspect reported notes, view user details on an audited basis, apply moderation/takedown or suspension actions, and view aggregate usage analytics and non-PII audit logs.",
+          "Designated administrators verified via Firebase ID tokens and a server-side UID/email allowlist may inspect reported notes, view user details on an audited basis, apply moderation/takedown or suspension actions, and view aggregate usage analytics and non-PII audit logs.",
       },
       {
         label: "Render (Backend API Hosting)",
@@ -282,7 +282,7 @@ export const PRIVACY_POLICY_SECTIONS: PolicySection[] = [
       {
         label: "Admin Access & Destructive Operation Guards",
         detail:
-          "Administrative routes enforce an explicit server-side UID allowlist (ADMIN_UIDS) before handling requests, block suspended accounts across all authenticated endpoints while disabling their Firebase login, log admin actions and user-detail views without exposing passwords or tokens, and require a recent sign-in within 30 minutes for destructive admin actions.",
+          "Administrative routes enforce an explicit server-side UID/verified-Google-email allowlist (ADMIN_UIDS / ADMIN_EMAILS) before handling requests, block suspended accounts across all authenticated endpoints while disabling their Firebase login, log admin actions and user-detail views without exposing passwords or tokens, and require a recent sign-in within 30 minutes for destructive admin actions.",
       },
       {
         label: "File Upload & Viewer Controls",
