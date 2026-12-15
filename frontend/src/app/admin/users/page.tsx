@@ -26,12 +26,14 @@ import { useToast } from "@/components/ToastProvider";
 import {
   deleteAdminUser,
   fetchAdminUserDetail,
+  fetchAdminUserFlags,
   fetchAdminUsers,
+  resolveAdminUserFlag,
   suspendAdminUser,
 } from "@/lib/api";
 import { MIN_AGE, formatMinimumAgeLabel } from "@/lib/agePolicy";
 import { reauthenticateCurrentUser, requiresPasswordForReauth } from "@/lib/firebase";
-import type { AdminUserDetail, AdminUserListItem, NoteContribution } from "@/lib/subjects";
+import type { AdminUserDetail, AdminUserFlagItem, AdminUserListItem, NoteContribution } from "@/lib/subjects";
 import { cn, formatDate, formatFileSize } from "@/lib/utils";
 
 type StatusFilter = "all" | "active" | "suspended";
@@ -68,6 +70,9 @@ export default function AdminUsersPage() {
   const [actionError, setActionError] = useState("");
   const [needsReauth, setNeedsReauth] = useState(false);
   const [reauthPassword, setReauthPassword] = useState("");
+  const [userFlags, setUserFlags] = useState<AdminUserFlagItem[]>([]);
+  const [flagsLoading, setFlagsLoading] = useState(true);
+  const [resolvingFlagId, setResolvingFlagId] = useState("");
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -97,9 +102,19 @@ export default function AdminUsersPage() {
     setLoading(false);
   }, [debouncedQuery, statusFilter, page]);
 
+  const loadFlags = useCallback(async () => {
+    setFlagsLoading(true);
+    const res = await fetchAdminUserFlags("open");
+    if (res.ok) {
+      setUserFlags(res.items || []);
+    }
+    setFlagsLoading(false);
+  }, []);
+
   useEffect(() => {
     loadUsers();
-  }, [loadUsers]);
+    void loadFlags();
+  }, [loadUsers, loadFlags]);
 
   const resetActionState = () => {
     setActionMode("none");
@@ -174,8 +189,8 @@ export default function AdminUsersPage() {
     setActionError("");
 
     if (actionMode === "suspend" || actionMode === "unsuspend") {
-      if (actionMode === "suspend" && suspendReason.trim().length < 3) {
-        setActionError("Enter a suspension reason (at least 3 characters).");
+      if (suspendReason.trim().length < 3) {
+        setActionError(`Enter a reason to ${actionMode} (at least 3 characters).`);
         return;
       }
       setActionBusy(true);
@@ -202,12 +217,16 @@ export default function AdminUsersPage() {
     }
 
     if (actionMode === "delete") {
+      if (suspendReason.trim().length < 3) {
+        setActionError("Enter a mandatory deletion reason (at least 3 characters).");
+        return;
+      }
       if (!deleteChecked || deleteText.trim() !== "PERMANENT_DELETE") {
         setActionError('Check the confirmation box and type "PERMANENT_DELETE" exactly.');
         return;
       }
       setActionBusy(true);
-      const res = await deleteAdminUser(selectedUser.id);
+      const res = await deleteAdminUser(selectedUser.id, suspendReason.trim());
       setActionBusy(false);
       if (!res.ok) {
         checkFreshAuthError(res.status, res.error);
@@ -219,14 +238,107 @@ export default function AdminUsersPage() {
       setSelectedUser(null);
       resetActionState();
       await loadUsers();
+      await loadFlags();
     }
   };
 
   return (
     <AdminShell
       title="User Management"
-      subtitle="Search registered users, inspect profile details and uploads, suspend access, or run account deletion."
+      subtitle="Search registered users, inspect profile details and uploads, review faculty flags, suspend access, or run account deletion."
     >
+      {!flagsLoading && userFlags.length > 0 && (
+        <section
+          aria-label="Users flagged by faculty"
+          className="rounded-2xl border border-warning/40 bg-warning-soft/30 p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-sm font-bold text-fg">
+                Faculty User Flags ({userFlags.length})
+              </h2>
+              <p className="text-xs text-fg-muted">
+                Escalations created by faculty members — visible to super admins only.
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {userFlags.map((flag) => (
+              <div
+                key={flag.id}
+                className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border bg-surface p-3 text-xs"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-fg">{flag.targetName}</span>
+                    {flag.targetEmail && (
+                      <span className="font-mono text-fg-muted">{flag.targetEmail}</span>
+                    )}
+                    <span className="rounded bg-sunken px-1.5 py-0.5 font-mono text-[11px] text-fg-muted">
+                      {flag.targetSection || "—"}
+                    </span>
+                    {flag.targetSuspended && (
+                      <span className="rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-bold text-danger">
+                        Suspended
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-fg-muted">{flag.reason}</p>
+                  <p className="text-[11px] text-fg-subtle">
+                    Flagged by {flag.flaggerName} ({flag.flaggerRole}) on {formatDate(flag.createdAt)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void openUserDetail(flag.targetUserId)}
+                    className="min-h-9 rounded-lg border border-border bg-bg px-2.5 py-1 font-semibold text-fg hover:bg-sunken"
+                  >
+                    Inspect User
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resolvingFlagId === flag.id}
+                    onClick={async () => {
+                      setResolvingFlagId(flag.id);
+                      const res = await resolveAdminUserFlag(flag.id, { action: "reviewed" });
+                      setResolvingFlagId("");
+                      if (res.ok) {
+                        showToast("Flag marked as reviewed.", "success");
+                        await loadFlags();
+                      } else {
+                        showToast(res.error, "danger");
+                      }
+                    }}
+                    className="min-h-9 rounded-lg border border-success/35 bg-success-soft px-2.5 py-1 font-bold text-success disabled:opacity-50"
+                  >
+                    Mark Reviewed
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resolvingFlagId === flag.id}
+                    onClick={async () => {
+                      setResolvingFlagId(flag.id);
+                      const res = await resolveAdminUserFlag(flag.id, { action: "dismissed" });
+                      setResolvingFlagId("");
+                      if (res.ok) {
+                        showToast("Flag dismissed.", "success");
+                        await loadFlags();
+                      } else {
+                        showToast(res.error, "danger");
+                      }
+                    }}
+                    className="min-h-9 rounded-lg border border-border bg-bg px-2.5 py-1 font-semibold text-fg-muted hover:text-fg disabled:opacity-50"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Search & Filter Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-2.5 min-w-0">
@@ -648,10 +760,12 @@ export default function AdminUsersPage() {
                             </div>
                           )}
 
-                          {actionMode === "suspend" && (
+                          {(actionMode === "suspend" || actionMode === "unsuspend") && (
                             <div>
                               <label htmlFor="suspend-reason" className="mb-1 block text-xs font-bold text-fg">
-                                Suspension Reason (blocks API access and disables Firebase account)
+                                {actionMode === "suspend"
+                                  ? "Suspension Reason (blocks API access and disables Firebase account)"
+                                  : "Unsuspension Reason (re-enables BatchNotes & Firebase Authentication)"}
                               </label>
                               <input
                                 id="suspend-reason"
@@ -659,16 +773,14 @@ export default function AdminUsersPage() {
                                 required
                                 value={suspendReason}
                                 onChange={(e) => setSuspendReason(e.target.value)}
-                                placeholder="e.g., Repeated copyright/spam uploads"
+                                placeholder={
+                                  actionMode === "suspend"
+                                    ? "e.g., Repeated copyright/spam uploads"
+                                    : "e.g., Appeal verified; restoring access"
+                                }
                                 className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg"
                               />
                             </div>
-                          )}
-
-                          {actionMode === "unsuspend" && (
-                            <p className="text-xs text-fg-muted">
-                              Re-enable this user in both BatchNotes and Firebase Authentication so they can sign in again.
-                            </p>
                           )}
 
                           {actionMode === "delete" && (
@@ -679,6 +791,20 @@ export default function AdminUsersPage() {
                                   This calls the full account deletion pipeline: deletes their profile, uploaded notes & PDFs,
                                   reports, Firebase Auth login, and pseudonymizes prior audit references.
                                 </p>
+                              </div>
+                              <div>
+                                <label htmlFor="delete-reason" className="mb-1 block text-xs font-bold text-fg">
+                                  Mandatory Deletion Reason
+                                </label>
+                                <input
+                                  id="delete-reason"
+                                  type="text"
+                                  required
+                                  value={suspendReason}
+                                  onChange={(e) => setSuspendReason(e.target.value)}
+                                  placeholder="e.g., Confirmed severe policy violation"
+                                  className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg"
+                                />
                               </div>
                               <label className="flex items-start gap-2 text-xs text-fg cursor-pointer">
                                 <input

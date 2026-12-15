@@ -3,8 +3,10 @@ import {
   MAKAUT_2026_FALLBACK,
   type AdminStats,
   type AdminUserDetail,
+  type AdminUserFlagItem,
   type AdminUserListItem,
   type AuditLogEntry,
+  type FacultyStudentItem,
   type ModerationNotice,
   type ModerationQueueCounts,
   type ModerationQueueItem,
@@ -407,16 +409,73 @@ export async function suspendAdminUser(
   );
 }
 
-export async function deleteAdminUser(userId: string) {
+export async function deleteAdminUser(userId: string, reason: string) {
+  const params = new URLSearchParams({
+    confirm: "PERMANENT_DELETE",
+    reason,
+  });
   const res = await apiRequest<{
     deleted: boolean;
     deletedNotesCount: number;
     deletedFilesCount: number;
-  }>(`/admin/users/${encodeURIComponent(userId)}?confirm=PERMANENT_DELETE`, {
+  }>(`/admin/users/${encodeURIComponent(userId)}?${params.toString()}`, {
     method: "DELETE",
   });
   if (res.ok) invalidateNotesCache();
   return res;
+}
+
+export async function fetchFacultyStudents(params?: {
+  q?: string;
+  section?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.q?.trim()) qs.set("q", params.q.trim());
+  if (params?.section && params.section !== "ALL") qs.set("section", params.section);
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const query = qs.toString();
+  return apiRequest<{
+    items: FacultyStudentItem[];
+    total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+  }>(`/faculty/students${query ? `?${query}` : ""}`);
+}
+
+export async function flagUserForSuperAdmin(userId: string, reason: string) {
+  return apiRequest<{ flag: AdminUserFlagItem }>(
+    `/faculty/users/${encodeURIComponent(userId)}/flag`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    },
+  );
+}
+
+export async function fetchAdminUserFlags(status: "open" | "all" = "open") {
+  return apiRequest<{ items: AdminUserFlagItem[] }>(
+    `/admin/user-flags?status=${encodeURIComponent(status)}`,
+  );
+}
+
+export async function resolveAdminUserFlag(
+  flagId: string,
+  payload: { action: "reviewed" | "dismissed"; resolutionNote?: string },
+) {
+  return apiRequest<{ flag: AdminUserFlagItem }>(
+    `/admin/user-flags/${encodeURIComponent(flagId)}/resolve`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        action: payload.action,
+        resolutionNote: payload.resolutionNote ?? "",
+      }),
+    },
+  );
 }
 
 export async function fetchAdminAuditLog(params?: {

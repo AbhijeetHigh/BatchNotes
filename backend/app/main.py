@@ -138,6 +138,15 @@ class SuspendUserBody(BaseModel):
     reason: str = ""
 
 
+class FlagUserBody(BaseModel):
+    reason: str = ""
+
+
+class ResolveUserFlagBody(BaseModel):
+    action: str = ""
+    resolutionNote: str = ""
+
+
 class RoleGrantBody(BaseModel):
     userId: str = ""
     role: str = ""
@@ -698,6 +707,7 @@ def create_app(
         *,
         raw_token: str = "",
         admin_actor_uid: str | None = None,
+        admin_reason: str = "",
     ) -> dict:
         deleter = firebase_deleter or delete_firebase_user
         if firebase_deleter is None:
@@ -747,6 +757,7 @@ def create_app(
             )
             conn.execute("DELETE FROM notes WHERE contributor_id = ?", (uid,))
             conn.execute("DELETE FROM faculty_assignments WHERE faculty_id = ?", (uid,))
+            conn.execute("DELETE FROM user_flags WHERE target_user_id = ? OR flagged_by = ?", (uid, uid))
             conn.execute("DELETE FROM user_roles WHERE user_id = ?", (uid,))
             conn.execute("UPDATE user_roles SET granted_by = ? WHERE granted_by = ?", (anon_ref, uid))
             conn.execute(
@@ -830,6 +841,7 @@ def create_app(
         with db.connect() as conn:
             conn.execute("DELETE FROM students WHERE id = ?", (uid,))
             if admin_actor_uid:
+                reason_suffix = f" ({admin_reason})" if admin_reason else ""
                 db.write_audit_log(
                     conn,
                     admin_actor_uid,
@@ -838,7 +850,7 @@ def create_app(
                     anon_ref,
                     actor_role="super_admin",
                     scope="global",
-                    reason=f"Deleted user via account deletion pipeline (notes={len(note_rows)}, files={deleted_files_count})",
+                    reason=f"Deleted user via account deletion pipeline (notes={len(note_rows)}, files={deleted_files_count}){reason_suffix}"[:200],
                     created_at=now,
                 )
         role_cache.invalidate(uid)
@@ -995,6 +1007,29 @@ def create_app(
             "notes": [_note_dict(r, include_extracted_text=False) for r in note_rows],
         }
 
+    def _is_last_super_admin(conn, target_uid: str) -> bool:
+        now = _now_iso()
+        active_rows = conn.execute(
+            "SELECT id, email, provider FROM students WHERE NOT suspended"
+            if db.backend == "postgres"
+            else "SELECT id, email, provider FROM students WHERE suspended = 0"
+        ).fetchall()
+        db_super_rows = conn.execute(
+            """
+            SELECT user_id FROM user_roles
+            WHERE role = 'super_admin' AND revoked_at = '' AND (expires_at = '' OR expires_at > ?)
+            """,
+            (now,),
+        ).fetchall()
+        db_super_ids = {r["user_id"] for r in db_super_rows}
+        active_super_ids = {
+            r["id"]
+            for r in active_rows
+            if r["id"] in db_super_ids
+            or is_env_super_admin(cfg, r["id"], r["email"], True, r["provider"] or "google.com")
+        }
+        return target_uid in active_super_ids and len(active_super_ids) <= 1
+
     @app.post("/api/v1/admin/users/{user_id}/suspend")
     async def admin_suspend_user(
         user_id: str,
@@ -1005,10 +1040,11 @@ def create_app(
         if action not in ("suspend", "unsuspend"):
             raise HTTPException(status_code=400, detail="action must be one of: suspend, unsuspend.")
 
-        admin_user = require_fresh_admin(request) if action == "suspend" else require_admin(request)
+        admin_user = require_fresh_admin(request)
 
         with db.connect() as conn:
             target_row = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
+            last_super = _is_last_super_admin(conn, user_id) if target_row and action == "suspend" else False
         if not target_row:
             raise HTTPException(status_code=404, detail="User account not found.")
 
@@ -1019,10 +1055,12 @@ def create_app(
             {"id": user_id, "isEnvSuperAdmin": target_is_env_super},
             detail="You cannot suspend or unsuspend your own account or an environment super admin.",
         )
+        if last_super:
+            raise HTTPException(status_code=409, detail="Cannot suspend the last active super admin.")
 
         reason = body.reason.strip()[:300]
-        if action == "suspend" and len(reason) < 3:
-            raise HTTPException(status_code=400, detail="Enter a suspension reason (at least 3 characters).")
+        if len(reason) < 3:
+            raise HTTPException(status_code=400, detail=f"Enter a reason to {action} (at least 3 characters).")
 
         should_disable = action == "suspend"
         disabler = firebase_disabler or set_firebase_user_disabled
@@ -1041,7 +1079,7 @@ def create_app(
         now = _now_iso()
         stored_reason = reason if should_disable else ""
         stored_at = now if should_disable else ""
-        audit_reason = reason if should_disable else "Account unsuspended"
+        audit_reason = reason
 
         with db.connect() as conn:
             conn.execute(
@@ -1072,6 +1110,7 @@ def create_app(
     async def admin_delete_user(
         user_id: str,
         confirm: str = Query(default=""),
+        reason: str = Query(default=""),
         admin_user: dict = Depends(require_fresh_admin),
     ) -> dict:
         if confirm != "PERMANENT_DELETE":
@@ -1079,9 +1118,16 @@ def create_app(
                 status_code=400,
                 detail="Explicit confirmation (?confirm=PERMANENT_DELETE) is required to delete a user account.",
             )
+        clean_reason = reason.strip()[:300]
+        if len(clean_reason) < 3:
+            raise HTTPException(
+                status_code=400,
+                detail="A mandatory deletion reason (at least 3 characters) is required.",
+            )
 
         with db.connect() as conn:
             existing = conn.execute("SELECT id, email FROM students WHERE id = ?", (user_id,)).fetchone()
+            last_super = _is_last_super_admin(conn, user_id) if existing else False
         if not existing:
             raise HTTPException(status_code=404, detail="User account not found.")
 
@@ -1092,8 +1138,229 @@ def create_app(
             {"id": user_id, "isEnvSuperAdmin": target_is_env_super},
             detail="Cannot delete your own account from user management or an environment super admin.",
         )
+        if last_super:
+            raise HTTPException(status_code=409, detail="Cannot delete the last active super admin.")
 
-        return await _execute_account_deletion(user_id, admin_actor_uid=admin_user["id"])
+        return await _execute_account_deletion(
+            user_id,
+            admin_actor_uid=admin_user["id"],
+            admin_reason=clean_reason,
+        )
+
+    @app.get("/api/v1/faculty/students")
+    async def faculty_list_students(
+        q: str = Query(default=""),
+        section: str = Query(default=""),
+        page: int = Query(default=1, ge=1),
+        limit: int = Query(default=20, ge=1, le=100),
+        user: dict = Depends(require_confirmed_user),
+    ) -> dict:
+        """Limited student directory for faculty/super_admin: no email, studentId, or auth fields."""
+        authorize(user, "user:list_limited")
+        search = q.strip()
+        clauses: list[str] = []
+        args: list[object] = []
+
+        if user.get("role") == "faculty" and user.get("roleScopeType") == "section" and user.get("roleScopeValue"):
+            clauses.append("s.section = ?")
+            args.append(user["roleScopeValue"])
+        elif section.strip() and section.strip() != "ALL":
+            clauses.append("s.section = ?")
+            args.append(section.strip())
+
+        if search:
+            clauses.append("LOWER(s.full_name) LIKE LOWER(?)")
+            args.append(f"%{search}%")
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        offset = (page - 1) * limit
+        now = _now_iso()
+
+        with db.connect() as conn:
+            total = int(
+                conn.execute(f"SELECT COUNT(*) AS cnt FROM students s {where_sql}", args).fetchone()["cnt"]
+            )
+            rows = conn.execute(
+                f"""
+                SELECT s.id, s.full_name, s.section, s.role, s.email, s.provider,
+                       s.suspended, s.created_at, COUNT(n.id) AS notes_count
+                FROM students s
+                LEFT JOIN notes n ON n.contributor_id = s.id
+                {where_sql}
+                GROUP BY s.id, s.full_name, s.section, s.role, s.email, s.provider, s.suspended, s.created_at
+                ORDER BY s.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*args, limit, offset],
+            ).fetchall()
+            role_rows = conn.execute(
+                """
+                SELECT user_id, role FROM user_roles
+                WHERE revoked_at = '' AND (expires_at = '' OR expires_at > ?)
+                """,
+                (now,),
+            ).fetchall()
+
+        active_roles = {r["user_id"]: r["role"] for r in role_rows}
+        items = []
+        for row in rows:
+            uid_val = row["id"]
+            if is_env_super_admin(cfg, uid_val, row["email"], True, row["provider"] or "google.com"):
+                eff_role = "super_admin"
+            elif uid_val in active_roles:
+                eff_role = active_roles[uid_val]
+            else:
+                eff_role = row["role"] or "student"
+            items.append(
+                {
+                    "id": uid_val,
+                    "fullName": row["full_name"],
+                    "section": row["section"] or "",
+                    "role": eff_role,
+                    "joinedAt": row["created_at"],
+                    "notesCount": int(row["notes_count"] or 0),
+                    "status": "suspended" if bool(row["suspended"]) else "active",
+                }
+            )
+
+        total_pages = max(1, (total + limit - 1) // limit)
+        return {
+            "ok": True,
+            "items": items,
+            "total": total,
+            "page": page,
+            "pageSize": limit,
+            "totalPages": total_pages,
+        }
+
+    @app.post("/api/v1/faculty/users/{user_id}/flag", status_code=201)
+    async def faculty_flag_user(
+        user_id: str,
+        body: FlagUserBody,
+        user: dict = Depends(require_confirmed_user),
+    ) -> dict:
+        authorize(
+            user,
+            "user:flag",
+            {"id": user_id},
+            detail="You cannot flag yourself or you lack permission to flag users.",
+        )
+        reason = body.reason.strip()[:400]
+        if len(reason) < 5:
+            raise HTTPException(
+                status_code=400,
+                detail="Please describe why this user is being flagged (at least 5 characters).",
+            )
+
+        now = _now_iso()
+        flag_id = f"uflag_{secrets.token_hex(8)}"
+        with db.connect() as conn:
+            target = conn.execute("SELECT id FROM students WHERE id = ?", (user_id,)).fetchone()
+            if not target:
+                raise HTTPException(status_code=404, detail="User account not found.")
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO user_flags (
+                        id, target_user_id, flagged_by, reason, status, created_at, reviewed_by, reviewed_at, resolution_note
+                    ) VALUES (?, ?, ?, ?, 'open', ?, '', '', '')
+                    """,
+                    (flag_id, user_id, user["id"], reason, now),
+                )
+            except Exception as exc:
+                err_text = str(exc).lower()
+                if "unique" in err_text or "constraint" in err_text:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="You already have an open flag on this user pending super admin review.",
+                    ) from exc
+                raise
+            db.write_audit_log(
+                conn,
+                user["id"],
+                "user_flagged",
+                "user",
+                user_id,
+                actor_role=user["role"],
+                scope=user.get("roleScopeValue") or user.get("roleScopeType") or "",
+                reason=reason[:200],
+                created_at=now,
+            )
+            created = conn.execute("SELECT * FROM user_flags WHERE id = ?", (flag_id,)).fetchone()
+        return {"ok": True, "flag": db.user_flag_row_to_dict(created)}
+
+    @app.get("/api/v1/admin/user-flags")
+    async def admin_list_user_flags(
+        status: str = Query(default="open"),
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        authorize(admin_user, "admin:access", detail="Not found.")
+        status_filter = status.strip().lower()
+        if status_filter not in ("open", "all"):
+            raise HTTPException(status_code=400, detail="status must be 'open' or 'all'.")
+        where_sql = "WHERE f.status = 'open'" if status_filter == "open" else ""
+        with db.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT f.*,
+                       t.full_name AS target_name, t.email AS target_email, t.section AS target_section, t.suspended AS target_suspended,
+                       fl.full_name AS flagger_name, fl.role AS flagger_role
+                FROM user_flags f
+                LEFT JOIN students t ON t.id = f.target_user_id
+                LEFT JOIN students fl ON fl.id = f.flagged_by
+                {where_sql}
+                ORDER BY f.created_at DESC
+                """
+            ).fetchall()
+        items = []
+        for row in rows:
+            item = db.user_flag_row_to_dict(row)
+            item["targetName"] = row["target_name"] or "Unknown User"
+            item["targetEmail"] = row["target_email"] or ""
+            item["targetSection"] = row["target_section"] or ""
+            item["targetSuspended"] = bool(row["target_suspended"]) if row["target_suspended"] is not None else False
+            item["flaggerName"] = row["flagger_name"] or row["flagged_by"]
+            item["flaggerRole"] = row["flagger_role"] or "faculty"
+            items.append(item)
+        return {"ok": True, "items": items}
+
+    @app.post("/api/v1/admin/user-flags/{flag_id}/resolve")
+    async def admin_resolve_user_flag(
+        flag_id: str,
+        body: ResolveUserFlagBody,
+        admin_user: dict = Depends(require_admin),
+    ) -> dict:
+        authorize(admin_user, "admin:access", detail="Not found.")
+        action = body.action.strip().lower()
+        if action not in ("reviewed", "dismissed"):
+            raise HTTPException(status_code=400, detail="action must be 'reviewed' or 'dismissed'.")
+        note = body.resolutionNote.strip()[:300]
+        now = _now_iso()
+        with db.connect() as conn:
+            existing = conn.execute("SELECT * FROM user_flags WHERE id = ?", (flag_id,)).fetchone()
+            if not existing:
+                raise HTTPException(status_code=404, detail="User flag not found.")
+            conn.execute(
+                """
+                UPDATE user_flags
+                SET status = ?, reviewed_by = ?, reviewed_at = ?, resolution_note = ?
+                WHERE id = ?
+                """,
+                (action, admin_user["id"], now, note, flag_id),
+            )
+            db.write_audit_log(
+                conn,
+                admin_user["id"],
+                f"user_flag_{action}",
+                "user",
+                existing["target_user_id"],
+                actor_role=admin_user["role"],
+                scope="global",
+                reason=(note or f"Flag {action}")[:200],
+                created_at=now,
+            )
+            updated = conn.execute("SELECT * FROM user_flags WHERE id = ?", (flag_id,)).fetchone()
+        return {"ok": True, "flag": db.user_flag_row_to_dict(updated)}
 
     @app.get("/api/v1/admin/roles")
     async def admin_list_roles(

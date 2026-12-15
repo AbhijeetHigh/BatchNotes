@@ -167,6 +167,20 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS idx_note_contests_status ON note_contests(status)",
                 """CREATE UNIQUE INDEX IF NOT EXISTS idx_note_contests_one_open
                     ON note_contests(note_id) WHERE status = 'open'""",
+                """CREATE TABLE IF NOT EXISTS user_flags (
+                    id TEXT PRIMARY KEY,
+                    target_user_id TEXT NOT NULL,
+                    flagged_by TEXT NOT NULL,
+                    reason TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at TEXT NOT NULL,
+                    reviewed_by TEXT NOT NULL DEFAULT '',
+                    reviewed_at TEXT NOT NULL DEFAULT '',
+                    resolution_note TEXT NOT NULL DEFAULT ''
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_user_flags_status ON user_flags(status, created_at DESC)",
+                """CREATE UNIQUE INDEX IF NOT EXISTS idx_user_flags_one_open
+                    ON user_flags(target_user_id, flagged_by) WHERE status = 'open'""",
                 """CREATE TABLE IF NOT EXISTS audit_log (
                     id TEXT PRIMARY KEY,
                     admin_uid TEXT NOT NULL DEFAULT '',
@@ -375,6 +389,21 @@ class Database:
                     CREATE INDEX IF NOT EXISTS idx_user_roles_expires ON user_roles(expires_at);
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_user_roles_one_active
                         ON user_roles(user_id) WHERE revoked_at = '';
+
+                    CREATE TABLE IF NOT EXISTS user_flags (
+                        id TEXT PRIMARY KEY,
+                        target_user_id TEXT NOT NULL,
+                        flagged_by TEXT NOT NULL,
+                        reason TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'open',
+                        created_at TEXT NOT NULL,
+                        reviewed_by TEXT NOT NULL DEFAULT '',
+                        reviewed_at TEXT NOT NULL DEFAULT '',
+                        resolution_note TEXT NOT NULL DEFAULT ''
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_user_flags_status ON user_flags(status, created_at DESC);
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_user_flags_one_open
+                        ON user_flags(target_user_id, flagged_by) WHERE status = 'open';
 
                     CREATE TABLE IF NOT EXISTS module_documents (
                         id TEXT PRIMARY KEY,
@@ -645,6 +674,20 @@ class Database:
             "reviewedBy": row["reviewed_by"],
             "reviewedAt": row["reviewed_at"],
             "reviewNote": row["review_note"],
+        }
+
+    @staticmethod
+    def user_flag_row_to_dict(row) -> dict:
+        return {
+            "id": row["id"],
+            "targetUserId": row["target_user_id"],
+            "flaggedBy": row["flagged_by"],
+            "reason": row["reason"],
+            "status": row["status"],
+            "createdAt": row["created_at"],
+            "reviewedBy": row["reviewed_by"],
+            "reviewedAt": row["reviewed_at"],
+            "resolutionNote": row["resolution_note"],
         }
 
     @staticmethod

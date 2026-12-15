@@ -231,6 +231,34 @@ export interface AdminUserDetail extends StudentProfile {
   suspendedAt?: string;
 }
 
+export interface FacultyStudentItem {
+  id: string;
+  fullName: string;
+  section: string;
+  role: UserRole;
+  joinedAt: string;
+  notesCount: number;
+  status: "active" | "suspended";
+}
+
+export interface AdminUserFlagItem {
+  id: string;
+  targetUserId: string;
+  flaggedBy: string;
+  reason: string;
+  status: "open" | "reviewed" | "dismissed";
+  createdAt: string;
+  reviewedBy: string;
+  reviewedAt: string;
+  resolutionNote: string;
+  targetName: string;
+  targetEmail: string;
+  targetSection: string;
+  targetSuspended: boolean;
+  flaggerName: string;
+  flaggerRole: string;
+}
+
 export interface AuditLogEntry {
   id: string;
   adminUid: string;

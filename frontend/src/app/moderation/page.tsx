@@ -26,7 +26,9 @@ import { RoleBadge } from "@/components/RoleBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useToast } from "@/components/ToastProvider";
 import {
+  fetchFacultyStudents,
   fetchScopedModerationQueue,
+  flagUserForSuperAdmin,
   moderateScopedNote,
   permanentDeleteScopedNote,
   reviewNoteContest,
@@ -34,16 +36,18 @@ import {
   submitModerationDecision,
 } from "@/lib/api";
 import { reauthenticateCurrentUser, requiresPasswordForReauth } from "@/lib/firebase";
-import type {
-  ModerationQueueCounts,
-  ModerationQueueItem,
-  NoteContest,
-  NoteContribution,
-  NoteReport,
+import {
+  SECTIONS,
+  type FacultyStudentItem,
+  type ModerationQueueCounts,
+  type ModerationQueueItem,
+  type NoteContest,
+  type NoteContribution,
+  type NoteReport,
 } from "@/lib/subjects";
 import { cn, formatDate, formatFileSize } from "@/lib/utils";
 
-type QueueView = "open" | "contests" | "hidden" | "all";
+type QueueView = "open" | "contests" | "hidden" | "all" | "students";
 
 type ModDialog =
   | { kind: "cr_review"; report: NoteReport; noteTopic: string; action: "confirm" | "reject" }
@@ -98,6 +102,18 @@ export default function ScopedModerationPage() {
   const [permDeleteNote, setPermDeleteNote] = useState<NoteContribution | null>(null);
   const [permDeleteSubmitting, setPermDeleteSubmitting] = useState(false);
   const [permDeleteError, setPermDeleteError] = useState("");
+  const [students, setStudents] = useState<FacultyStudentItem[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [studentsError, setStudentsError] = useState("");
+  const [studentQuery, setStudentQuery] = useState("");
+  const [studentSection, setStudentSection] = useState("ALL");
+  const [studentPage, setStudentPage] = useState(1);
+  const [studentTotalPages, setStudentTotalPages] = useState(1);
+  const [studentTotal, setStudentTotal] = useState(0);
+  const [flagTarget, setFlagTarget] = useState<FacultyStudentItem | null>(null);
+  const [flagReason, setFlagReason] = useState("");
+  const [flagError, setFlagError] = useState("");
+  const [flagSubmitting, setFlagSubmitting] = useState(false);
 
   const [dialog, setDialog] = useState<ModDialog>(null);
   const [reasonInput, setReasonInput] = useState("");
@@ -106,9 +122,38 @@ export default function ScopedModerationPage() {
   const [needsReauth, setNeedsReauth] = useState(false);
   const [reauthPassword, setReauthPassword] = useState("");
 
+  const loadStudents = useCallback(
+    async (pageNum: number, queryStr: string, sectionStr: string) => {
+      if (!canFacultyDecide) return;
+      setStudentsLoading(true);
+      setStudentsError("");
+      const res = await fetchFacultyStudents({
+        q: queryStr,
+        section: sectionStr,
+        page: pageNum,
+        limit: 15,
+      });
+      if (!res.ok) {
+        setStudentsError(res.error);
+        setStudentsLoading(false);
+        return;
+      }
+      setStudents(res.items || []);
+      setStudentTotal(res.total || 0);
+      setStudentTotalPages(res.totalPages || 1);
+      setStudentsLoading(false);
+    },
+    [canFacultyDecide],
+  );
+
   const loadQueue = useCallback(
     async (targetView: QueueView) => {
       if (!isStaff) {
+        setLoading(false);
+        return;
+      }
+      if (targetView === "students") {
+        await loadStudents(studentPage, studentQuery, studentSection);
         setLoading(false);
         return;
       }
@@ -128,7 +173,7 @@ export default function ScopedModerationPage() {
       }
       setLoading(false);
     },
-    [isStaff, canFacultyDecide],
+    [isStaff, canFacultyDecide, loadStudents, studentPage, studentQuery, studentSection],
   );
 
   useEffect(() => {
@@ -358,6 +403,7 @@ export default function ScopedModerationPage() {
                 { id: "contests", label: `Contests (${counts.openContests ?? 0})` },
                 { id: "hidden", label: `Hidden (${counts.hiddenNotes + counts.removedNotes})` },
                 { id: "all", label: "All History" },
+                { id: "students", label: "Students" },
               ] as const
             ).map((tab) => (
               <button
@@ -390,7 +436,183 @@ export default function ScopedModerationPage() {
           </div>
         )}
 
-        {loading ? (
+        {view === "students" && canFacultyDecide ? (
+          <section aria-label="Student directory" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4">
+              <div className="flex flex-1 flex-wrap items-center gap-2">
+                <input
+                  type="search"
+                  value={studentQuery}
+                  onChange={(e) => {
+                    setStudentQuery(e.target.value);
+                    setStudentPage(1);
+                  }}
+                  placeholder="Search students by display name…"
+                  aria-label="Search students by display name"
+                  className="min-h-10 flex-1 min-w-56 rounded-xl border border-border bg-bg px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                />
+                {user?.roleScopeType !== "section" && (
+                  <select
+                    value={studentSection}
+                    onChange={(e) => {
+                      setStudentSection(e.target.value);
+                      setStudentPage(1);
+                    }}
+                    aria-label="Filter by section"
+                    className="min-h-10 rounded-xl border border-border bg-bg px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+                  >
+                    <option value="ALL">All Sections</option>
+                    {SECTIONS.map((sec) => (
+                      <option key={sec} value={sec}>
+                        {sec}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <span className="text-xs font-medium text-fg-muted">
+                {studentTotal} student{studentTotal === 1 ? "" : "s"} · Limited directory (no emails or auth data)
+              </span>
+            </div>
+
+            {studentsError && (
+              <div role="alert" className="rounded-xl border border-danger/35 bg-danger-soft px-4 py-3 text-xs font-medium text-danger">
+                {studentsError}
+              </div>
+            )}
+
+            {studentsLoading ? (
+              <div className="py-10">
+                <EqualizerLoader size="md" label="Loading student directory…" />
+              </div>
+            ) : students.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border-strong bg-surface p-8 text-center text-xs text-fg-muted">
+                No students match your current filter.
+              </div>
+            ) : (
+              <>
+                <div className="hidden overflow-x-auto rounded-2xl border border-border bg-surface md:block">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-border bg-sunken/70 text-[11px] font-bold uppercase tracking-wider text-fg-muted">
+                      <tr>
+                        <th className="px-4 py-3">Display Name</th>
+                        <th className="px-4 py-3">Section</th>
+                        <th className="px-4 py-3">Role</th>
+                        <th className="px-4 py-3">Joined</th>
+                        <th className="px-4 py-3">Notes</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {students.map((st) => (
+                        <tr key={st.id} className="hover:bg-sunken/40">
+                          <td className="px-4 py-3 font-semibold text-fg">{st.fullName}</td>
+                          <td className="px-4 py-3 font-mono text-fg-muted">{st.section || "—"}</td>
+                          <td className="px-4 py-3 uppercase text-fg-muted">{st.role}</td>
+                          <td className="px-4 py-3 text-fg-muted">{formatDate(st.joinedAt)}</td>
+                          <td className="px-4 py-3 font-mono text-fg">{st.notesCount}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={cn(
+                                "rounded-full px-2 py-0.5 text-[11px] font-bold",
+                                st.status === "suspended"
+                                  ? "bg-danger-soft text-danger"
+                                  : "bg-success-soft text-success",
+                              )}
+                            >
+                              {st.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              disabled={st.id === user?.id}
+                              onClick={() => {
+                                setFlagTarget(st);
+                                setFlagReason("");
+                                setFlagError("");
+                              }}
+                              className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-warning/35 bg-warning-soft px-2.5 py-1 font-bold text-warning disabled:opacity-40"
+                            >
+                              <Flag className="size-3" aria-hidden="true" />
+                              Flag User
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="space-y-2.5 md:hidden">
+                  {students.map((st) => (
+                    <div key={st.id} className="rounded-xl border border-border bg-surface p-3.5 text-xs space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-fg">{st.fullName}</p>
+                          <p className="text-fg-muted">
+                            {st.section || "—"} · {st.role.toUpperCase()} · {st.notesCount} notes
+                          </p>
+                        </div>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[11px] font-bold",
+                            st.status === "suspended"
+                              ? "bg-danger-soft text-danger"
+                              : "bg-success-soft text-success",
+                          )}
+                        >
+                          {st.status}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[11px] text-fg-subtle">Joined {formatDate(st.joinedAt)}</span>
+                        <button
+                          type="button"
+                          disabled={st.id === user?.id}
+                          onClick={() => {
+                            setFlagTarget(st);
+                            setFlagReason("");
+                            setFlagError("");
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-warning/35 bg-warning-soft px-3 py-1 font-bold text-warning disabled:opacity-40"
+                        >
+                          <Flag className="size-3" aria-hidden="true" />
+                          Flag User
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-fg-muted">
+                  <span>
+                    Page {studentPage} of {studentTotalPages}
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={studentPage <= 1}
+                      onClick={() => setStudentPage((p) => Math.max(1, p - 1))}
+                      className="min-h-9 rounded-lg border border-border bg-surface px-3 py-1 font-semibold text-fg disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={studentPage >= studentTotalPages}
+                      onClick={() => setStudentPage((p) => Math.min(studentTotalPages, p + 1))}
+                      className="min-h-9 rounded-lg border border-border bg-surface px-3 py-1 font-semibold text-fg disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        ) : loading ? (
           <div className="py-12">
             <EqualizerLoader size="md" label="Loading moderation queue…" />
           </div>
@@ -766,6 +988,97 @@ export default function ScopedModerationPage() {
                   className="inline-flex min-h-10 min-w-28 items-center justify-center rounded-lg bg-primary px-4 py-2 text-xs font-bold text-on-primary hover:opacity-90 disabled:opacity-50"
                 >
                   {submitting ? <EqualizerLoader size="sm" label="Saving…" /> : "Confirm"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {flagTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="flag-user-title"
+          onClick={() => !flagSubmitting && setFlagTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-border-strong bg-raised p-6 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="flag-user-title" className="font-display text-base font-bold text-fg">
+                  Flag User for Super Admin Review
+                </h2>
+                <p className="text-xs text-fg-muted">
+                  {flagTarget.fullName} ({flagTarget.section || "No section"})
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={flagSubmitting}
+                onClick={() => setFlagTarget(null)}
+                aria-label="Close flag dialog"
+                className="grid size-8 place-items-center rounded-lg text-fg-muted hover:bg-sunken"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-fg-muted">
+              Flags are private and visible only to super admins. Explain the policy concern clearly.
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (flagSubmitting) return;
+                if (flagReason.trim().length < 5) {
+                  setFlagError("Please enter a reason (at least 5 characters).");
+                  return;
+                }
+                setFlagError("");
+                setFlagSubmitting(true);
+                const res = await flagUserForSuperAdmin(flagTarget.id, flagReason.trim());
+                setFlagSubmitting(false);
+                if (!res.ok) {
+                  setFlagError(res.error);
+                  return;
+                }
+                showToast("User flagged for super admin review.", "success");
+                setFlagTarget(null);
+              }}
+              className="mt-4 space-y-3 text-xs"
+            >
+              <textarea
+                rows={3}
+                required
+                minLength={5}
+                value={flagReason}
+                onChange={(e) => setFlagReason(e.target.value)}
+                placeholder="Describe repeated spam, impersonation, or abuse..."
+                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-fg focus:border-primary focus:outline-none"
+              />
+              {flagError && (
+                <div role="alert" className="rounded-lg border border-danger/35 bg-danger-soft/50 p-2 text-danger">
+                  {flagError}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={flagSubmitting}
+                  onClick={() => setFlagTarget(null)}
+                  className="min-h-10 rounded-xl border border-border px-4 py-2 font-semibold text-fg hover:bg-sunken"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={flagSubmitting}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-warning px-4 py-2 font-bold text-black disabled:opacity-50"
+                >
+                  {flagSubmitting ? <EqualizerLoader size="sm" label="Submitting…" /> : "Submit Flag"}
                 </button>
               </div>
             </form>

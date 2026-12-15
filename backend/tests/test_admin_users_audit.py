@@ -244,7 +244,7 @@ def test_admin_users_list_detail_audit_suspend_and_delete(tmp_path: Path, monkey
     unsusp = client.post(
         "/api/v1/admin/users/uid_alice/suspend",
         headers={"Authorization": f"Bearer {admin_tok}"},
-        json={"action": "unsuspend", "reason": ""},
+        json={"action": "unsuspend", "reason": "Appeal accepted"},
     )
     assert unsusp.status_code == 200
     assert unsusp.json()["user"]["suspended"] is False
@@ -261,14 +261,14 @@ def test_admin_users_list_detail_audit_suspend_and_delete(tmp_path: Path, monkey
     )
     assert (
         client.delete(
-            "/api/v1/admin/users/uid_admin_1?confirm=PERMANENT_DELETE",
+            "/api/v1/admin/users/uid_admin_1?confirm=PERMANENT_DELETE&reason=Self+delete+test",
             headers={"Authorization": f"Bearer {admin_tok}"},
         ).status_code
         == 403
     )
     assert (
         client.delete(
-            "/api/v1/admin/users/uid_alice?confirm=PERMANENT_DELETE",
+            "/api/v1/admin/users/uid_alice?confirm=PERMANENT_DELETE&reason=Stale+test",
             headers={"Authorization": f"Bearer {stale_admin_tok}"},
         ).status_code
         == 403
@@ -281,7 +281,7 @@ def test_admin_users_list_detail_audit_suspend_and_delete(tmp_path: Path, monkey
     monkeypatch.setattr(app_main, "delete_note_pdf", fail_delete)
     assert (
         client.delete(
-            "/api/v1/admin/users/uid_alice?confirm=PERMANENT_DELETE",
+            "/api/v1/admin/users/uid_alice?confirm=PERMANENT_DELETE&reason=Storage+fail+test",
             headers={"Authorization": f"Bearer {admin_tok}"},
         ).status_code
         == 502
@@ -291,7 +291,7 @@ def test_admin_users_list_detail_audit_suspend_and_delete(tmp_path: Path, monkey
     # Retry succeeds and deletes Firebase user (with empty raw token -> admin path) + leaves Bob untouched
     monkeypatch.undo()
     del_ok = client.delete(
-        "/api/v1/admin/users/uid_alice?confirm=PERMANENT_DELETE",
+        "/api/v1/admin/users/uid_alice?confirm=PERMANENT_DELETE&reason=Policy+violation",
         headers={"Authorization": f"Bearer {admin_tok}"},
     )
     assert del_ok.status_code == 200
@@ -348,7 +348,7 @@ def test_admin_users_list_detail_audit_suspend_and_delete(tmp_path: Path, monkey
     )
     assert (
         c_no_sa.delete(
-            "/api/v1/admin/users/uid_bob?confirm=PERMANENT_DELETE",
+            "/api/v1/admin/users/uid_bob?confirm=PERMANENT_DELETE&reason=No+service+account",
             headers={"Authorization": f"Bearer {admin_tok}"},
         ).status_code
         == 503
