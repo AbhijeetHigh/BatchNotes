@@ -24,7 +24,17 @@ import {
   type UploadRoleLabel,
 } from "./subjects";
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "https://batchnotes-1.onrender.com/api/v1").replace(/\/$/, "");
+export const API_BASE = (
+  process.env.NEXT_PUBLIC_API_BASE_URL || "https://batchnotes-1.onrender.com/api/v1"
+).replace(/\/$/, "");
+
+export const API_ORIGIN = (() => {
+  try {
+    return new URL(API_BASE).origin;
+  } catch {
+    return "";
+  }
+})();
 
 const NOTES_STORAGE_PREFIX = "batchnotes_notes_cache_v1:";
 const STATS_STORAGE_PREFIX = "batchnotes_stats_cache_v1:";

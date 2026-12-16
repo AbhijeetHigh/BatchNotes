@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { AuthProvider } from "@/components/AuthContext";
 import { MotionRoot } from "@/components/MotionRoot";
 import { ToastProvider } from "@/components/ToastProvider";
+import { API_ORIGIN } from "@/lib/api";
 import "./globals.css";
 
 // Fonts are self-hosted (latin subset, variable weights) so the build never
@@ -37,15 +38,6 @@ export const metadata: Metadata = {
     shortcut: "/favicon.svg",
   },
 };
-
-const API_ORIGIN = (() => {
-  const raw = process.env.NEXT_PUBLIC_API_BASE_URL || "https://batchnotes-1.onrender.com/api/v1";
-  try {
-    return new URL(raw).origin;
-  } catch {
-    return "";
-  }
-})();
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
