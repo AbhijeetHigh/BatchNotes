@@ -81,7 +81,7 @@ def test_notes_fts5_search_explicit_columns_filters_and_scope(tmp_path: Path) ->
     s1_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_s1", email="s1@tint.edu.in", name="SecretName Alpha")
     fac_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac", email="prof.maths@tict.edu.in", name="Prof Maths")
 
-    _onboard_student(client, s1_tok, name="SecretName Alpha", student_id="24CSE101", section="CSE 1")
+    _onboard_student(client, s1_tok, name="SecretName Alpha", student_id="24100101", section="CSE 1")
     assert client.post("/api/v1/auth/age-consent", headers={"Authorization": f"Bearer {fac_tok}"}, json={"ageConfirmed": True}).status_code == 200
     assert client.post(
         "/api/v1/admin/roles/grant",
@@ -175,7 +175,7 @@ def test_gzip_middleware_compresses_large_json_but_skips_pdf_endpoints(tmp_path:
     client = TestClient(app_main.create_app(cfg, verifier=verifier))
 
     s1_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_s1", email="s1@tint.edu.in", name="Student One")
-    _onboard_student(client, s1_tok, name="Student One", student_id="24CSE102", section="CSE 1")
+    _onboard_student(client, s1_tok, name="Student One", student_id="24100102", section="CSE 1")
 
     for i in range(4):
         assert client.post(

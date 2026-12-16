@@ -118,11 +118,11 @@ def test_report_submission_rules_duplicate_across_cr_states_and_rate_limit(tmp_p
     rep_limit_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_rep_limit", email="replim@tint.edu.in", name="Reporter Limit", auth_time=now_ts)
     cr_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_cr_one", email="cr1@tint.edu.in", name="CR Alice", auth_time=now_ts)
 
-    _onboard_student(client, author_tok, name="Author One", student_id="24CSE101", section="CSE 1")
-    _onboard_student(client, rep1_tok, name="Reporter One", student_id="24CSE102", section="CSE 1")
-    _onboard_student(client, rep2_tok, name="Reporter Two", student_id="24CSE103", section="CSE 1")
-    _onboard_student(client, rep_limit_tok, name="Reporter Limit", student_id="24CSE104", section="CSE 1")
-    _onboard_student(client, cr_tok, name="CR Alice", student_id="24CSE105", section="CSE 1")
+    _onboard_student(client, author_tok, name="Author One", student_id="24100101", section="CSE 1")
+    _onboard_student(client, rep1_tok, name="Reporter One", student_id="24100102", section="CSE 1")
+    _onboard_student(client, rep2_tok, name="Reporter Two", student_id="24100103", section="CSE 1")
+    _onboard_student(client, rep_limit_tok, name="Reporter Limit", student_id="24100104", section="CSE 1")
+    _onboard_student(client, cr_tok, name="CR Alice", student_id="24100105", section="CSE 1")
 
     assert client.post(
         "/api/v1/admin/roles/grant",
@@ -234,9 +234,9 @@ def test_cr_review_scope_and_restrictions(tmp_path: Path) -> None:
     s2_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_s2", email="s2@tint.edu.in", name="Student Two", auth_time=now_ts)
     cr1_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_cr_s1", email="cr_s1@tint.edu.in", name="CR Section One", auth_time=now_ts)
 
-    _onboard_student(client, s1_tok, name="Student One", student_id="24CSE201", section="CSE 1")
-    _onboard_student(client, s2_tok, name="Student Two", student_id="24CSE202", section="CSE 2")
-    _onboard_student(client, cr1_tok, name="CR Section One", student_id="24CSE203", section="CSE 1")
+    _onboard_student(client, s1_tok, name="Student One", student_id="24100201", section="CSE 1")
+    _onboard_student(client, s2_tok, name="Student Two", student_id="24100202", section="CSE 2")
+    _onboard_student(client, cr1_tok, name="CR Section One", student_id="24100203", section="CSE 1")
 
     assert client.post(
         "/api/v1/admin/roles/grant",
@@ -351,9 +351,9 @@ def test_cr_verified_tag_isolated_to_moderator_queue_and_private_notices(tmp_pat
     cr_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_cr", email="cr@tint.edu.in", name="CR One", auth_time=now_ts)
     fac_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac", email="prof.alpha@tict.edu.in", name="Prof Alpha", auth_time=now_ts)
 
-    _onboard_student(client, author_tok, name="Author One", student_id="24CSE301", section="CSE 1")
-    _onboard_student(client, other_tok, name="Other Student", student_id="24CSE302", section="CSE 1")
-    _onboard_student(client, cr_tok, name="CR One", student_id="24CSE303", section="CSE 1")
+    _onboard_student(client, author_tok, name="Author One", student_id="24100301", section="CSE 1")
+    _onboard_student(client, other_tok, name="Other Student", student_id="24100302", section="CSE 1")
+    _onboard_student(client, cr_tok, name="CR One", student_id="24100303", section="CSE 1")
     _confirm_age(client, fac_tok)
 
     assert client.post(
@@ -427,10 +427,10 @@ def test_faculty_queue_ordering_badge_and_independent_decision(tmp_path: Path) -
     fac_maths_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac_maths", email="prof.maths@tict.edu.in", name="Prof Maths", auth_time=now_ts)
     fac_maths_stale_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac_maths", email="prof.maths@tict.edu.in", name="Prof Maths", auth_time=stale_ts)
 
-    _onboard_student(client, author_tok, name="Author One", student_id="24CSE401", section="CSE 1")
-    _onboard_student(client, r1_tok, name="Rep One", student_id="24CSE402", section="CSE 1")
-    _onboard_student(client, r2_tok, name="Rep Two", student_id="24CSE403", section="CSE 1")
-    _onboard_student(client, cr_tok, name="CR One", student_id="24CSE404", section="CSE 1")
+    _onboard_student(client, author_tok, name="Author One", student_id="24100401", section="CSE 1")
+    _onboard_student(client, r1_tok, name="Rep One", student_id="24100402", section="CSE 1")
+    _onboard_student(client, r2_tok, name="Rep Two", student_id="24100403", section="CSE 1")
+    _onboard_student(client, cr_tok, name="CR One", student_id="24100404", section="CSE 1")
     _confirm_age(client, fac_maths_tok)
 
     assert client.post(
@@ -566,8 +566,8 @@ def test_uploader_contest_flow_faculty_review_and_audit_log(tmp_path: Path) -> N
     fac_maths_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac_maths", email="prof.maths@tict.edu.in", name="Prof Maths", auth_time=now_ts)
     fac_phys_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac_phys", email="prof.phys@tict.edu.in", name="Prof Phys", auth_time=now_ts)
 
-    _onboard_student(client, author_tok, name="Author One", student_id="24CSE501", section="CSE 1")
-    _onboard_student(client, other_tok, name="Other Student", student_id="24CSE502", section="CSE 1")
+    _onboard_student(client, author_tok, name="Author One", student_id="24100501", section="CSE 1")
+    _onboard_student(client, other_tok, name="Other Student", student_id="24100502", section="CSE 1")
     _confirm_age(client, fac_maths_tok)
     _confirm_age(client, fac_phys_tok)
 

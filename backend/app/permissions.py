@@ -646,6 +646,7 @@ _SUPER_ADMIN_GLOBAL_ACTIONS = frozenset(
         "user:list_full",
         "user:view_emails",
         "user:view_detail",
+        "user:manage",
     }
 )
 _SUPER_ADMIN_TARGETED_USER_ACTIONS = frozenset(

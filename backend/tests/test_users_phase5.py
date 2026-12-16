@@ -99,9 +99,9 @@ def test_faculty_student_list_and_flag_user_visibility(tmp_path: Path) -> None:
     fac_sec1_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac_sec1", email="prof.sec1@tict.edu.in", name="Prof Section One", auth_time=now_ts)
     fac_global_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac_global", email="prof.global@tict.edu.in", name="Prof Global", auth_time=now_ts)
 
-    _onboard_student(client, s1_tok, name="Ananya Sen", student_id="24CSE701", section="CSE 1")
-    _onboard_student(client, s2_tok, name="Rohit Das", student_id="24CSE702", section="CSE 2")
-    _onboard_student(client, cr_tok, name="CR Maya", student_id="24CSE703", section="CSE 1")
+    _onboard_student(client, s1_tok, name="Ananya Sen", student_id="24100701", section="CSE 1")
+    _onboard_student(client, s2_tok, name="Rohit Das", student_id="24100702", section="CSE 2")
+    _onboard_student(client, cr_tok, name="CR Maya", student_id="24100703", section="CSE 1")
     _confirm_age(client, fac_sec1_tok)
     _confirm_age(client, fac_global_tok)
 
@@ -231,7 +231,7 @@ def test_last_super_admin_and_fresh_reason_safeguards(tmp_path: Path) -> None:
 
     # Ensure uid_super_1 exists in students table as well.
     _confirm_age(client, super_tok)
-    _onboard_student(client, alice_tok, name="Alice Student", student_id="24CSE709", section="CSE 1")
+    _onboard_student(client, alice_tok, name="Alice Student", student_id="24100709", section="CSE 1")
 
     # Suspend/unsuspend/delete require reason >= 3 chars and fresh auth_time.
     assert client.post(

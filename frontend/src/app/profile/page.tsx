@@ -49,8 +49,11 @@ export default function ProfilePage() {
     setSavedMsg("");
     const errs: FormErrorItem[] = [];
     if (fullName.trim().length < 2) errs.push({ fieldId: "prof-name", message: "Enter your full name." });
-    if (studentId.trim().length < 3) {
-      errs.push({ fieldId: "prof-student-id", message: "Enter a valid Student ID (at least 3 characters)." });
+    if (!/^\d{3,15}$/.test(studentId.trim())) {
+      errs.push({
+        fieldId: "prof-student-id",
+        message: "Enter a valid numeric Student ID (digits only, 3 to 15 digits).",
+      });
     }
     if (!section) errs.push({ fieldId: "prof-section", message: "Select a valid section (CSE 1 to CSE 5)." });
     setErrors(errs);
@@ -187,10 +190,23 @@ export default function ProfilePage() {
                   <input
                     id="prof-student-id"
                     type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={15}
                     value={studentId}
-                    onChange={(e) => setStudentId(e.target.value)}
-                    className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-fg uppercase focus:border-primary focus:outline-none"
+                    readOnly={Boolean(user?.studentId)}
+                    onChange={(e) => setStudentId(e.target.value.replace(/\D/g, ""))}
+                    className={
+                      user?.studentId
+                        ? "w-full rounded-lg border border-border bg-sunken px-3 py-2 font-mono text-sm text-fg-muted"
+                        : "w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-fg focus:border-primary focus:outline-none"
+                    }
                   />
+                  {user?.studentId && (
+                    <p className="mt-1 text-xs text-fg-subtle">
+                      Locked after onboarding. Contact a super admin to change or clear it.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="prof-section" className="mb-1 block text-xs font-bold text-fg">

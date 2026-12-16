@@ -118,8 +118,8 @@ def test_user_reporting_validation_duplicate_and_rate_limit(tmp_path: Path) -> N
     reporter_tok = _mint_id_token(
         priv, project_id=cfg.firebase_project_id, uid="uid_reporter", email="rep@tint.edu.in", name="Reporter"
     )
-    _onboard_student(client, author_tok, full_name="Author", student_id="24CSE101")
-    _onboard_student(client, reporter_tok, full_name="Reporter", student_id="24CSE102")
+    _onboard_student(client, author_tok, full_name="Author", student_id="24100101")
+    _onboard_student(client, reporter_tok, full_name="Reporter", student_id="24100102")
 
     note1 = _upload_note(client, author_tok, topic="Fourier Series")
     note2 = _upload_note(client, author_tok, topic="Matrices")
@@ -162,8 +162,8 @@ def test_user_reporting_validation_duplicate_and_rate_limit(tmp_path: Path) -> N
     cfg2 = _make_settings(tmp_path / "dup", report_rate_limit=10)
     app2 = app_main.create_app(cfg2, verifier=verifier)
     client2 = TestClient(app2)
-    _onboard_student(client2, author_tok, full_name="Author", student_id="24CSE201")
-    _onboard_student(client2, reporter_tok, full_name="Reporter", student_id="24CSE202")
+    _onboard_student(client2, author_tok, full_name="Author", student_id="24100201")
+    _onboard_student(client2, reporter_tok, full_name="Reporter", student_id="24100202")
     n = _upload_note(client2, author_tok, topic="Differential Equations")
 
     assert (
@@ -204,8 +204,8 @@ def test_moderation_hide_remove_restore_hides_from_normal_endpoints(tmp_path: Pa
         name="Admin",
         auth_time=now,
     )
-    _onboard_student(client, author_tok, full_name="Author", student_id="24CSE101")
-    _onboard_student(client, reporter_tok, full_name="Rep User", student_id="24CSE102")
+    _onboard_student(client, author_tok, full_name="Author", student_id="24100101")
+    _onboard_student(client, reporter_tok, full_name="Rep User", student_id="24100102")
     note = _upload_note(client, author_tok, topic="Eigenvalues")
     note_id = note["id"]
 
@@ -240,7 +240,7 @@ def test_moderation_hide_remove_restore_hides_from_normal_endpoints(tmp_path: Pa
     assert "contributorEmail" not in body["items"][0]["note"]
     assert body["items"][0]["openReportCount"] == 1
     assert body["items"][0]["reasons"] == ["inappropriate"]
-    assert body["items"][0]["reports"][0]["reporterStudentId"] == "24CSE102"
+    assert body["items"][0]["reports"][0]["reporterStudentId"] == "24100102"
     assert "reporterEmail" not in body["items"][0]["reports"][0]
     assert "reporterName" not in body["items"][0]["reports"][0]
 
@@ -392,8 +392,8 @@ def test_copyright_takedown_and_permanent_delete_with_storage_failure_handling(
         auth_time=now,
     )
 
-    _onboard_student(client, author_tok, full_name="Author", student_id="24CSE301")
-    _onboard_student(client, rep_tok, full_name="Reporter", student_id="24CSE302")
+    _onboard_student(client, author_tok, full_name="Author", student_id="24100301")
+    _onboard_student(client, rep_tok, full_name="Reporter", student_id="24100302")
     note = _upload_note(client, author_tok, topic="Copyrighted Textbook")
     note_id = note["id"]
 
@@ -519,9 +519,9 @@ def test_account_deletion_removes_user_reports_only(tmp_path: Path) -> None:
     carol_tok = _mint_id_token(
         priv, project_id=cfg.firebase_project_id, uid="uid_carol", email="carol@tint.edu.in", name="Carol"
     )
-    _onboard_student(client, alice_tok, full_name="Alice", student_id="24CSE501")
-    _onboard_student(client, bob_tok, full_name="Bob", student_id="24CSE502")
-    _onboard_student(client, carol_tok, full_name="Carol", student_id="24CSE503")
+    _onboard_student(client, alice_tok, full_name="Alice", student_id="24100501")
+    _onboard_student(client, bob_tok, full_name="Bob", student_id="24100502")
+    _onboard_student(client, carol_tok, full_name="Carol", student_id="24100503")
 
     bob_note = _upload_note(client, bob_note_tok := bob_tok, topic="Bob Note")
     alice_note = _upload_note(client, alice_tok, topic="Alice Note")

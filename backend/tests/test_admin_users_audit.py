@@ -157,8 +157,8 @@ def test_admin_users_list_detail_audit_suspend_and_delete(tmp_path: Path, monkey
         ).status_code
         == 200
     )
-    _onboard_student(client, alice_tok, "Alice Roy", "24CSE101", "CSE 1")
-    _onboard_student(client, bob_tok, "Bob Sen", "24CSE202", "CSE 2")
+    _onboard_student(client, alice_tok, "Alice Roy", "24100101", "CSE 1")
+    _onboard_student(client, bob_tok, "Bob Sen", "24100202", "CSE 2")
 
     alice_note = _upload_note(client, alice_tok, "Alice Limits", section="CSE 1")
     bob_note = _upload_note(client, bob_tok, "Bob Matrices", section="CSE 2")

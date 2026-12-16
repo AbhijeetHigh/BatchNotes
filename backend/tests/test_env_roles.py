@@ -89,7 +89,7 @@ def test_env_role_domain_rules_super_any_faculty_tict_cr_student_tint(tmp_path: 
     assert client.put(
         "/api/v1/auth/me",
         headers={"Authorization": f"Bearer {wrong_fac_tint}"},
-        json={"fullName": "Wrong Fac", "studentId": "24CSE910", "section": "CSE 1", "ageConfirmed": True},
+        json={"fullName": "Wrong Fac", "studentId": "24100910", "section": "CSE 1", "ageConfirmed": True},
     ).status_code == 200
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {wrong_fac_tint}"}).json()["user"]["role"] == "student"
 
@@ -102,7 +102,7 @@ def test_env_role_domain_rules_super_any_faculty_tict_cr_student_tint(tmp_path: 
     assert client.put(
         "/api/v1/auth/me",
         headers={"Authorization": f"Bearer {cr_auto_tok}"},
-        json={"fullName": "CR Auto", "studentId": "24CSE911", "section": "CSE 3", "ageConfirmed": True},
+        json={"fullName": "CR Auto", "studentId": "24100911", "section": "CSE 3", "ageConfirmed": True},
     ).status_code == 200
     cr_auto_me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {cr_auto_tok}"})
     assert cr_auto_me.status_code == 200

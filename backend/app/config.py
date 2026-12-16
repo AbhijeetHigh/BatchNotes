@@ -39,6 +39,12 @@ class Settings:
     account_delete_rate_window_seconds: int = 60
     report_rate_limit: int = 10
     report_rate_window_seconds: int = 60
+    auth_rate_limit: int = 30
+    auth_rate_window_seconds: int = 60
+    upload_rate_limit: int = 20
+    upload_rate_window_seconds: int = 60
+    ai_rate_limit: int = 15
+    ai_rate_window_seconds: int = 60
     policy_version: str = "2026-12-15"
     min_age: int = MIN_AGE
     super_admin_uids: tuple[str, ...] = ()
@@ -51,6 +57,9 @@ class Settings:
     role_cache_ttl_seconds: int = 60
     admin_reauth_max_age_seconds: int = 1800
     admin_stats_cache_ttl_seconds: int = 60
+    notes_stats_cache_ttl_seconds: int = 30
+    moderation_summary_cache_ttl_seconds: int = 30
+    profile_cache_ttl_seconds: int = 30
 
     @property
     def has_live_ai_key(self) -> bool:
@@ -111,6 +120,12 @@ class Settings:
             account_delete_rate_window_seconds=max(10, int(os.getenv("ACCOUNT_DELETE_RATE_WINDOW_SECONDS", "60"))),
             report_rate_limit=max(1, int(os.getenv("REPORT_RATE_LIMIT", "10"))),
             report_rate_window_seconds=max(10, int(os.getenv("REPORT_RATE_WINDOW_SECONDS", "60"))),
+            auth_rate_limit=max(1, int(os.getenv("AUTH_RATE_LIMIT", "30"))),
+            auth_rate_window_seconds=max(10, int(os.getenv("AUTH_RATE_WINDOW_SECONDS", "60"))),
+            upload_rate_limit=max(1, int(os.getenv("UPLOAD_RATE_LIMIT", "20"))),
+            upload_rate_window_seconds=max(10, int(os.getenv("UPLOAD_RATE_WINDOW_SECONDS", "60"))),
+            ai_rate_limit=max(1, int(os.getenv("AI_RATE_LIMIT", "15"))),
+            ai_rate_window_seconds=max(10, int(os.getenv("AI_RATE_WINDOW_SECONDS", "60"))),
             policy_version=os.getenv("POLICY_VERSION", "2026-12-15").strip() or "2026-12-15",
             min_age=max(1, int(os.getenv("MIN_AGE", str(MIN_AGE)))),
             super_admin_uids=super_admin_uids,
@@ -123,4 +138,7 @@ class Settings:
             role_cache_ttl_seconds=min(60, raw_cache_ttl),
             admin_reauth_max_age_seconds=max(60, int(os.getenv("ADMIN_REAUTH_MAX_AGE_SECONDS", "1800"))),
             admin_stats_cache_ttl_seconds=max(1, int(os.getenv("ADMIN_STATS_CACHE_TTL_SECONDS", "60"))),
+            notes_stats_cache_ttl_seconds=max(1, int(os.getenv("NOTES_STATS_CACHE_TTL_SECONDS", "30"))),
+            moderation_summary_cache_ttl_seconds=max(1, int(os.getenv("MODERATION_SUMMARY_CACHE_TTL_SECONDS", "30"))),
+            profile_cache_ttl_seconds=max(1, int(os.getenv("PROFILE_CACHE_TTL_SECONDS", "30"))),
         )

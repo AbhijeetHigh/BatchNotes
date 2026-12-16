@@ -82,8 +82,8 @@ def test_role_management_endpoints_super_admin_only_and_upcoming_expiries(tmp_pa
     s2_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_s2", email="dev@tint.edu.in", name="Dev Sharma", auth_time=now_ts)
     fac_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac", email="prof.roy@tict.edu.in", name="Prof Roy", auth_time=now_ts)
 
-    _onboard_student(client, s1_tok, name="Kiran Roy", student_id="24CSE801", section="CSE 1")
-    _onboard_student(client, s2_tok, name="Dev Sharma", student_id="24CSE802", section="CSE 2")
+    _onboard_student(client, s1_tok, name="Kiran Roy", student_id="24100801", section="CSE 1")
+    _onboard_student(client, s2_tok, name="Dev Sharma", student_id="24100802", section="CSE 2")
     assert client.post(
         "/api/v1/auth/age-consent",
         headers={"Authorization": f"Bearer {fac_tok}"},

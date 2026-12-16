@@ -60,7 +60,7 @@ class Database:
                     full_name TEXT NOT NULL,
                     email TEXT NOT NULL,
                     role TEXT NOT NULL DEFAULT 'student',
-                    student_id TEXT NOT NULL DEFAULT '',
+                    student_id BIGINT NULL,
                     section TEXT NOT NULL DEFAULT '',
                     profile_completed BOOLEAN NOT NULL DEFAULT FALSE,
                     age_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
@@ -74,7 +74,7 @@ class Database:
                     updated_at TEXT NOT NULL
                 )""",
                 """CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id
-                    ON students(student_id) WHERE student_id != ''""",
+                    ON students(student_id) WHERE student_id IS NOT NULL""",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'student'",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed BOOLEAN NOT NULL DEFAULT FALSE",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS age_confirmed_min INTEGER NOT NULL DEFAULT 0",
@@ -84,6 +84,22 @@ class Database:
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS suspended_reason TEXT NOT NULL DEFAULT ''",
                 "ALTER TABLE students ADD COLUMN IF NOT EXISTS suspended_at TEXT NOT NULL DEFAULT ''",
                 "CREATE INDEX IF NOT EXISTS idx_students_suspended ON students(suspended)",
+                """DO $$
+                DECLARE col_type text; is_null text;
+                BEGIN
+                    SELECT data_type, is_nullable INTO col_type, is_null
+                    FROM information_schema.columns
+                    WHERE table_name = 'students' AND column_name = 'student_id';
+                    IF col_type IS NOT NULL AND (col_type <> 'bigint' OR is_null = 'NO') THEN
+                        DROP INDEX IF EXISTS idx_students_student_id;
+                        ALTER TABLE students ALTER COLUMN student_id DROP DEFAULT;
+                        ALTER TABLE students ALTER COLUMN student_id DROP NOT NULL;
+                        ALTER TABLE students ALTER COLUMN student_id TYPE BIGINT
+                            USING CASE WHEN student_id::text ~ '^[0-9]+$' THEN student_id::bigint ELSE NULL END;
+                        CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id
+                            ON students(student_id) WHERE student_id IS NOT NULL;
+                    END IF;
+                END $$;""",
                 """CREATE TABLE IF NOT EXISTS notes (
                     id TEXT PRIMARY KEY,
                     subject_id TEXT NOT NULL,
@@ -315,7 +331,7 @@ class Database:
                         full_name TEXT NOT NULL,
                         email TEXT NOT NULL,
                     role TEXT NOT NULL DEFAULT 'student',
-                        student_id TEXT NOT NULL DEFAULT '',
+                        student_id INTEGER NULL,
                         section TEXT NOT NULL DEFAULT '',
                         profile_completed INTEGER NOT NULL DEFAULT 0,
                         age_confirmed INTEGER NOT NULL DEFAULT 0,
@@ -329,7 +345,7 @@ class Database:
                         updated_at TEXT NOT NULL
                     );
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id
-                        ON students(student_id) WHERE student_id != '';
+                        ON students(student_id) WHERE student_id IS NOT NULL;
 
                     CREATE TABLE IF NOT EXISTS notes (
                         id TEXT PRIMARY KEY,
@@ -496,7 +512,8 @@ class Database:
                     CREATE INDEX IF NOT EXISTS idx_notes_contributor ON notes(contributor_id);
                     """
                 )
-                columns = {row["name"] for row in conn.execute("PRAGMA table_info(students)").fetchall()}
+                table_info = conn.execute("PRAGMA table_info(students)").fetchall()
+                columns = {row["name"] for row in table_info}
                 if "role" not in columns:
                     conn.execute("ALTER TABLE students ADD COLUMN role TEXT NOT NULL DEFAULT 'student'")
                 if "age_confirmed" not in columns:
@@ -513,6 +530,58 @@ class Database:
                     conn.execute("ALTER TABLE students ADD COLUMN suspended_reason TEXT NOT NULL DEFAULT ''")
                 if "suspended_at" not in columns:
                     conn.execute("ALTER TABLE students ADD COLUMN suspended_at TEXT NOT NULL DEFAULT ''")
+                table_info = conn.execute("PRAGMA table_info(students)").fetchall()
+                student_id_col = next((row for row in table_info if row["name"] == "student_id"), None)
+                if student_id_col is not None and (
+                    int(student_id_col["notnull"]) == 1
+                    or str(student_id_col["type"]).upper() != "INTEGER"
+                ):
+                    conn.executescript(
+                        """
+                        DROP INDEX IF EXISTS idx_students_student_id;
+                        ALTER TABLE students RENAME TO students_legacy_migr;
+                        CREATE TABLE students (
+                            id TEXT PRIMARY KEY,
+                            provider TEXT NOT NULL,
+                            full_name TEXT NOT NULL,
+                            email TEXT NOT NULL,
+                            role TEXT NOT NULL DEFAULT 'student',
+                            student_id INTEGER NULL,
+                            section TEXT NOT NULL DEFAULT '',
+                            profile_completed INTEGER NOT NULL DEFAULT 0,
+                            age_confirmed INTEGER NOT NULL DEFAULT 0,
+                            age_confirmed_min INTEGER NOT NULL DEFAULT 0,
+                            age_confirmed_at TEXT NOT NULL DEFAULT '',
+                            policy_version_accepted TEXT NOT NULL DEFAULT '',
+                            suspended INTEGER NOT NULL DEFAULT 0,
+                            suspended_reason TEXT NOT NULL DEFAULT '',
+                            suspended_at TEXT NOT NULL DEFAULT '',
+                            created_at TEXT NOT NULL,
+                            updated_at TEXT NOT NULL
+                        );
+                        INSERT INTO students (
+                            id, provider, full_name, email, role, student_id, section,
+                            profile_completed, age_confirmed, age_confirmed_min, age_confirmed_at,
+                            policy_version_accepted, suspended, suspended_reason, suspended_at,
+                            created_at, updated_at
+                        )
+                        SELECT
+                            id, provider, full_name, email, role,
+                            CASE
+                                WHEN TRIM(COALESCE(CAST(student_id AS TEXT), '')) GLOB '[0-9]*'
+                                     AND TRIM(COALESCE(CAST(student_id AS TEXT), '')) NOT GLOB '*[^0-9]*'
+                                THEN CAST(TRIM(CAST(student_id AS TEXT)) AS INTEGER)
+                                ELSE NULL
+                            END,
+                            section, profile_completed, age_confirmed, age_confirmed_min, age_confirmed_at,
+                            policy_version_accepted, suspended, suspended_reason, suspended_at,
+                            created_at, updated_at
+                        FROM students_legacy_migr;
+                        DROP TABLE students_legacy_migr;
+                        CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id
+                            ON students(student_id) WHERE student_id IS NOT NULL;
+                        """
+                    )
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_students_suspended ON students(suspended)")
                 note_columns = {row["name"] for row in conn.execute("PRAGMA table_info(notes)").fetchall()}
                 if "uploaded_as_role" not in note_columns:
@@ -660,7 +729,7 @@ class Database:
             "fullName": row["full_name"],
             "email": row["email"],
             "role": row["role"],
-            "studentId": row["student_id"],
+            "studentId": str(row["student_id"]) if row["student_id"] is not None else "",
             "section": row["section"],
             "profileCompleted": bool(row["profile_completed"]),
             "ageConfirmedMin": confirmed_min,

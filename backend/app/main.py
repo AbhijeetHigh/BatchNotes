@@ -81,9 +81,14 @@ from .object_storage import delete_note_pdf, download_filename_header, huggingfa
 
 class ProfileUpdateBody(BaseModel):
     fullName: str = ""
-    studentId: str = ""
+    studentId: int | str = ""
     section: str = ""
     ageConfirmed: bool = False
+
+
+class AdminStudentIdBody(BaseModel):
+    studentId: int | str | None = None
+    reason: str = ""
 
 
 class AgeConsentBody(BaseModel):
@@ -266,12 +271,35 @@ def create_app(
         max_requests=cfg.report_rate_limit,
         window_seconds=cfg.report_rate_window_seconds,
     )
+    auth_rate_limiter = _SlidingWindowRateLimiter(
+        max_requests=cfg.auth_rate_limit,
+        window_seconds=cfg.auth_rate_window_seconds,
+    )
+    upload_rate_limiter = _SlidingWindowRateLimiter(
+        max_requests=cfg.upload_rate_limit,
+        window_seconds=cfg.upload_rate_window_seconds,
+    )
+    ai_rate_limiter = _SlidingWindowRateLimiter(
+        max_requests=cfg.ai_rate_limit,
+        window_seconds=cfg.ai_rate_window_seconds,
+    )
     admin_stats_lock = threading.Lock()
     admin_stats_cache: dict[str, object] = {
         "expiresAt": 0.0,
         "generatedAt": "",
         "payload": None,
     }
+    ttl_cache_lock = threading.Lock()
+    notes_stats_cache: dict[str, tuple[float, dict]] = {}
+    moderation_summary_cache: dict[str, tuple[float, dict]] = {}
+
+    def _invalidate_read_caches() -> None:
+        with ttl_cache_lock:
+            notes_stats_cache.clear()
+            moderation_summary_cache.clear()
+        with admin_stats_lock:
+            admin_stats_cache["payload"] = None
+            admin_stats_cache["expiresAt"] = 0.0
     role_cache = RoleCache(ttl_seconds=cfg.role_cache_ttl_seconds)
 
     app = FastAPI(title="BatchNotes API", version="2.0.0")
@@ -323,16 +351,34 @@ def create_app(
         detail = f"{field}: {msg}" if field else str(msg)
         return JSONResponse(status_code=400, content={"ok": False, "error": detail})
 
+    def _client_ip(request: Request) -> str:
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        if forwarded:
+            return forwarded
+        return request.client.host if request.client else "unknown"
+
     def _authenticate_request(
         request: Request,
         auto_provision_teacher: bool = True,
     ) -> tuple[dict, dict, str]:
+        client_ip = _client_ip(request)
+        if request.url.path.startswith("/api/v1/auth/"):
+            if not auth_rate_limiter.allow(f"ip:{client_ip}"):
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many authentication attempts. Please wait a minute before trying again.",
+                )
         auth = request.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
             raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")
         token = auth[7:].strip()
         claims = fb_verifier.verify(token)
         if not claims:
+            if not auth_rate_limiter.allow(f"fail:{client_ip}"):
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many failed authentication attempts. Please wait a minute.",
+                )
             raise HTTPException(status_code=401, detail="Invalid or expired Firebase session. Please sign in again.")
 
         uid = str(claims["sub"]).strip()
@@ -375,7 +421,7 @@ def create_app(
                 conn.execute(
                     """
                     INSERT INTO students (id, provider, full_name, email, role, student_id, section, profile_completed, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, '', '', TRUE, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, NULL, '', TRUE, ?, ?)
                     """,
                     (uid, extract_provider(claims), name, email, effective_role, now, now),
                 )
@@ -472,7 +518,8 @@ def create_app(
         }
 
     @app.get("/api/v1/subjects")
-    def list_subjects() -> dict:
+    def list_subjects(response: Response) -> dict:
+        response.headers["Cache-Control"] = "public, max-age=300"
         return {"ok": True, "subjects": SUBJECTS}
 
     @app.get("/api/v1/public-config")
@@ -598,7 +645,7 @@ def create_app(
                         id, provider, full_name, email, role, student_id, section,
                         profile_completed, age_confirmed, age_confirmed_min, age_confirmed_at, policy_version_accepted,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, '', '', ?, TRUE, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, NULL, '', ?, TRUE, ?, ?, ?, ?, ?)
                     """,
                     (
                         uid,
@@ -629,6 +676,31 @@ def create_app(
             "minAge": cfg.min_age,
         }
 
+    def _parse_student_id_int(raw_value: int | str | None, *, allow_empty: bool = False) -> int | None:
+        if raw_value is None:
+            if allow_empty:
+                return None
+            raise HTTPException(status_code=400, detail="Please enter a valid numeric Student ID (3 to 15 digits).")
+        if isinstance(raw_value, bool):
+            raise HTTPException(status_code=400, detail="Student ID must be a numeric integer.")
+        if isinstance(raw_value, int):
+            text = str(raw_value)
+        else:
+            text = raw_value.strip()
+        if not text:
+            if allow_empty:
+                return None
+            raise HTTPException(status_code=400, detail="Please enter a valid numeric Student ID (3 to 15 digits).")
+        if not text.isdigit() or len(text) < 3 or len(text) > 15:
+            raise HTTPException(
+                status_code=400,
+                detail="Student ID must be a numeric integer (digits only, 3 to 15 digits).",
+            )
+        parsed = int(text)
+        if parsed <= 0:
+            raise HTTPException(status_code=400, detail="Student ID must be a positive integer.")
+        return parsed
+
     @app.put("/api/v1/auth/me")
     def put_me(body: ProfileUpdateBody, user: dict = Depends(require_user)) -> dict:
         if user.get("role") in ("faculty", "super_admin") or user.get("skipProfileCompletion"):
@@ -639,13 +711,11 @@ def create_app(
             raise HTTPException(status_code=400, detail="Your name must match the name on your verified Google account.")
         if not _looks_like_plausible_name(clean_name):
             raise HTTPException(status_code=400, detail="The Google account name looks incomplete or invalid. Update your Google profile with your real name and try again.")
-        clean_id = body.studentId.strip().upper()
+        clean_id = _parse_student_id_int(body.studentId, allow_empty=False)
         clean_section = body.section.strip()
 
         if len(clean_name) < 2:
             raise HTTPException(status_code=400, detail="Please enter your full name.")
-        if len(clean_id) < 3:
-            raise HTTPException(status_code=400, detail="Please enter a valid Student ID (at least 3 characters).")
         if clean_section not in SECTIONS:
             raise HTTPException(status_code=400, detail="Please select a valid section (CSE 1 to CSE 5).")
 
@@ -653,9 +723,18 @@ def create_app(
         try:
             with db.connect() as conn:
                 existing = conn.execute(
-                    "SELECT created_at, age_confirmed_min, age_confirmed_at, policy_version_accepted FROM students WHERE id = ?",
+                    "SELECT student_id, created_at, age_confirmed_min, age_confirmed_at, policy_version_accepted FROM students WHERE id = ?",
                     (user["id"],),
                 ).fetchone()
+                if (
+                    existing
+                    and existing["student_id"] is not None
+                    and int(existing["student_id"]) != clean_id
+                ):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Student ID is locked after onboarding. Contact a super admin to change or clear it.",
+                    )
                 already_confirmed = bool(
                     existing
                     and int(existing["age_confirmed_min"] or 0) >= cfg.min_age
@@ -861,6 +940,21 @@ def create_app(
                 detail="One or more uploaded PDFs could not be deleted from storage. Retry account deletion to complete cleanup.",
             )
 
+        try:
+            await deleter(cfg, uid, "" if admin_actor_uid else raw_token)
+        except FirebaseDeletionConfigError as exc:
+            privacy_logger.error("account_deletion outcome=firebase_config_error")
+            raise HTTPException(status_code=503, detail=str(exc))
+        except FirebaseDeletionError as exc:
+            privacy_logger.warning("account_deletion outcome=firebase_failed status=%d", exc.status_code)
+            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        except Exception:
+            privacy_logger.warning("account_deletion outcome=firebase_failed")
+            raise HTTPException(
+                status_code=502,
+                detail="Your notes and profile were removed, but Firebase authentication deletion failed. Please retry account deletion.",
+            )
+
         with db.connect() as conn:
             conn.execute("DELETE FROM students WHERE id = ?", (uid,))
             if admin_actor_uid:
@@ -877,21 +971,7 @@ def create_app(
                     created_at=now,
                 )
         role_cache.invalidate(uid)
-
-        try:
-            await deleter(cfg, uid, "" if admin_actor_uid else raw_token)
-        except FirebaseDeletionConfigError as exc:
-            privacy_logger.error("account_deletion outcome=firebase_config_error")
-            raise HTTPException(status_code=503, detail=str(exc))
-        except FirebaseDeletionError as exc:
-            privacy_logger.warning("account_deletion outcome=firebase_failed status=%d", exc.status_code)
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
-        except Exception:
-            privacy_logger.warning("account_deletion outcome=firebase_failed")
-            raise HTTPException(
-                status_code=502,
-                detail="Your notes and profile were removed, but Firebase authentication deletion failed. Please retry account deletion.",
-            )
+        _invalidate_read_caches()
 
         privacy_logger.info(
             "account_deletion outcome=completed notes_deleted=%d files_deleted=%d",
@@ -1127,6 +1207,56 @@ def create_app(
             updated = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
         role_cache.invalidate(user_id)
 
+        return {"ok": True, "user": db.student_row_to_dict(updated, min_age=cfg.min_age)}
+
+    @app.patch("/api/v1/admin/users/{user_id}/student-id")
+    def admin_update_student_id(
+        user_id: str,
+        body: AdminStudentIdBody,
+        admin_user: dict = Depends(require_fresh_admin),
+    ) -> dict:
+        authorize(admin_user, "user:manage", detail="Super admin access required to manage Student IDs.")
+        clean_reason = body.reason.strip()[:300]
+        if len(clean_reason) < 3:
+            raise HTTPException(status_code=400, detail="A reason of at least 3 characters is required.")
+        parsed_id = _parse_student_id_int(body.studentId, allow_empty=True)
+        now = _now_iso()
+        try:
+            with db.connect() as conn:
+                target = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
+                if not target:
+                    raise HTTPException(status_code=404, detail="User not found.")
+                conn.execute(
+                    """
+                    UPDATE students
+                    SET student_id = ?,
+                        profile_completed = CASE WHEN ? IS NULL THEN FALSE ELSE profile_completed END,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (parsed_id, parsed_id, now, user_id),
+                )
+                if parsed_id is not None:
+                    conn.execute(
+                        "UPDATE notes SET contributor_student_id = ?, updated_at = ? WHERE contributor_id = ?",
+                        (str(parsed_id), now, user_id),
+                    )
+                action = "user_student_id_cleared" if parsed_id is None else "user_student_id_updated"
+                db.write_audit_log(
+                    conn,
+                    admin_user["id"],
+                    action,
+                    "user",
+                    user_id,
+                    actor_role=admin_user["role"],
+                    scope="global",
+                    reason=clean_reason[:200],
+                    created_at=now,
+                )
+                updated = conn.execute("SELECT * FROM students WHERE id = ?", (user_id,)).fetchone()
+        except db.integrity_error:
+            raise HTTPException(status_code=409, detail="This Student ID is already assigned to another student.")
+        role_cache.invalidate(user_id)
         return {"ok": True, "user": db.student_row_to_dict(updated, min_age=cfg.min_age)}
 
     @app.delete("/api/v1/admin/users/{user_id}")
@@ -1670,7 +1800,18 @@ def create_app(
 
     @app.get("/api/v1/notes/stats")
     def note_stats(user: dict = Depends(require_confirmed_user)) -> dict:
-        return {"ok": True, "stats": db.get_stats(user["id"])}
+        uid = user["id"]
+        now_mono = time.monotonic()
+        with ttl_cache_lock:
+            cached = notes_stats_cache.get(uid)
+            if cached is not None and now_mono < cached[0]:
+                return {"ok": True, "stats": cached[1], "cached": True}
+        stats_payload = db.get_stats(uid)
+        with ttl_cache_lock:
+            if len(notes_stats_cache) > 512:
+                notes_stats_cache.clear()
+            notes_stats_cache[uid] = (time.monotonic() + cfg.notes_stats_cache_ttl_seconds, stats_payload)
+        return {"ok": True, "stats": stats_payload, "cached": False}
 
     @app.get("/api/v1/notes")
     def list_notes(
@@ -1788,6 +1929,11 @@ def create_app(
         user: dict = Depends(require_confirmed_user),
     ) -> dict:
         authorize(user, "note:upload", detail="You do not have permission to upload contributions.")
+        if not upload_rate_limiter.allow(user["id"]):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many note uploads. Please wait a minute before uploading again.",
+            )
         if user.get("role") in ("student", "cr") and needs_profile_completion(user):
             raise HTTPException(status_code=400, detail="Complete your student profile before uploading notes.")
 
@@ -2565,7 +2711,11 @@ def create_app(
                 ).fetchall()
                 for rep in report_rows:
                     item = db.report_row_to_dict(rep)
-                    item["reporterStudentId"] = rep["reporter_student_id"] or ""
+                    item["reporterStudentId"] = (
+                        str(rep["reporter_student_id"])
+                        if rep["reporter_student_id"] is not None
+                        else ""
+                    )
                     reports_by_note[rep["note_id"]].append(item)
 
                 if role != "cr":
@@ -2715,7 +2865,21 @@ def create_app(
 
     @app.get("/api/v1/moderation/summary")
     def moderation_summary(user: dict = Depends(require_confirmed_user)) -> dict:
-        return _compute_moderation_summary(user)
+        cache_key = f"{user['id']}:{user.get('role', 'student')}:{user.get('roleScopeValue', '')}"
+        now_mono = time.monotonic()
+        with ttl_cache_lock:
+            cached = moderation_summary_cache.get(cache_key)
+            if cached is not None and now_mono < cached[0]:
+                return cached[1]
+        summary_payload = _compute_moderation_summary(user)
+        with ttl_cache_lock:
+            if len(moderation_summary_cache) > 512:
+                moderation_summary_cache.clear()
+            moderation_summary_cache[cache_key] = (
+                time.monotonic() + cfg.moderation_summary_cache_ttl_seconds,
+                summary_payload,
+            )
+        return summary_payload
 
     @app.get("/api/v1/moderation/queue")
     def moderation_queue(
@@ -3413,6 +3577,11 @@ def create_app(
 
     @app.post("/api/v1/ai/analyze")
     async def analyze_note(body: AnalyzeBody, user: dict = Depends(require_confirmed_user)) -> dict:
+        if not ai_rate_limiter.allow(user["id"]):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many AI analysis requests. Please wait a minute before trying again.",
+            )
         note_id = body.noteId.strip()
         if not note_id:
             raise HTTPException(status_code=400, detail="noteId is required.")
@@ -3481,6 +3650,11 @@ def create_app(
 
     @app.post("/api/v1/ai/synthesize")
     async def synthesize(body: SynthesizeBody, user: dict = Depends(require_confirmed_user)) -> dict:
+        if not ai_rate_limiter.allow(user["id"]):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many AI synthesis requests. Please wait a minute before trying again.",
+            )
         subject = SUBJECT_BY_ID.get(body.subjectId.strip().lower())
         if not subject:
             raise HTTPException(status_code=400, detail="Valid subjectId is required.")
