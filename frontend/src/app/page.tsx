@@ -24,8 +24,17 @@ import {
 import { prewarmBackend } from "@/lib/api";
 import { firebaseInitError } from "@/lib/firebase";
 import { PROGRAMMES } from "@/lib/subjects";
-import { useCanRender3D } from "@/lib/useCanRender3D";
+import { use3DCapability } from "@/lib/useCanRender3D";
 import { cn } from "@/lib/utils";
+
+function HeroScenePendingStage() {
+  return (
+    <div
+      aria-hidden="true"
+      className="h-[340px] w-full rounded-2xl bg-gradient-to-br from-primary-soft/25 via-transparent to-accent-soft/20 sm:h-[440px] lg:h-[520px]"
+    />
+  );
+}
 
 function HeroSceneFallback() {
   return (
@@ -64,7 +73,7 @@ function HeroSceneFallback() {
 
 const HeroScene = dynamic(
   () => import("@/components/HeroScene").then((m) => m.HeroScene),
-  { ssr: false, loading: () => <HeroSceneFallback /> },
+  { ssr: false, loading: () => <HeroScenePendingStage /> },
 );
 
 const HERO_FACTS = [
@@ -87,7 +96,7 @@ export default function LandingPage() {
   const [dark, setDark] = useState(false);
   const [activeProgrammeIndex, setActiveProgrammeIndex] = useState<number | null>(0);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const canRender3D = useCanRender3D();
+  const threeDCapability = use3DCapability();
 
   // Use document-level progress here because the hero section is temporarily
   // replaced by the auth-loading screen. A target ref would be unmounted while
@@ -308,14 +317,16 @@ export default function LandingPage() {
             </div>
 
             <div className="min-w-0">
-              {canRender3D ? (
+              {threeDCapability === "yes" ? (
                 <HeroScene
                   activeProgrammeIndex={activeProgrammeIndex}
                   scrollProgress={pageProgress}
                   className="h-[340px] w-full sm:h-[440px] lg:h-[520px]"
                 />
-              ) : (
+              ) : threeDCapability === "no" ? (
                 <HeroSceneFallback />
+              ) : (
+                <HeroScenePendingStage />
               )}
             </div>
           </div>
