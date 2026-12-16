@@ -27,6 +27,44 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const PROFILE_CACHE_KEY = "batchnotes_profile_cache_v1";
+const PROFILE_CACHE_TTL_MS = 15 * 60 * 1000;
+
+function readCachedProfile(uid: string): StudentProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { uid?: string; user?: StudentProfile; savedAt?: number };
+    if (
+      parsed?.uid !== uid ||
+      !parsed.user ||
+      typeof parsed.savedAt !== "number" ||
+      Date.now() - parsed.savedAt > PROFILE_CACHE_TTL_MS
+    ) {
+      return null;
+    }
+    return parsed.user;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(uid: string, profile: StudentProfile | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!profile) {
+      window.sessionStorage.removeItem(PROFILE_CACHE_KEY);
+      return;
+    }
+    window.sessionStorage.setItem(
+      PROFILE_CACHE_KEY,
+      JSON.stringify({ uid, user: profile, savedAt: Date.now() }),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function isProfileIncomplete(profile: StudentProfile | null): boolean {
   if (!profile) return true;
@@ -58,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadProfile = useCallback(async (fbUser: User | null): Promise<ProfileSyncResult> => {
     if (!fbUser) {
       lastUidRef.current = null;
+      writeCachedProfile("", null);
       setUser(null);
       setIsAdmin(false);
       setBackendError(null);
@@ -70,11 +109,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await fetchMe(fbUser);
     if (res.ok) {
       setUser(res.user);
+      writeCachedProfile(fbUser.uid, res.user);
       setBackendError(null);
-      const adminRes = await fetchAdminMe(fbUser);
-      setIsAdmin(Boolean(adminRes.ok && adminRes.is_admin));
+      if (res.user.role === "super_admin") {
+        setIsAdmin(true);
+        void fetchAdminMe(fbUser).then((adminRes) => {
+          if (lastUidRef.current === fbUser.uid) {
+            setIsAdmin(Boolean(adminRes.ok && adminRes.is_admin));
+          }
+        });
+      } else {
+        setIsAdmin(false);
+      }
       return { user: res.user, error: null };
     }
+    writeCachedProfile(fbUser.uid, null);
     setUser(null);
     setIsAdmin(false);
     setBackendError(res.error);
@@ -104,7 +153,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         if (syncPausedRef.current) return;
-        setLoading(true);
+        const cached = readCachedProfile(fbUser.uid);
+        if (cached) {
+          lastUidRef.current = fbUser.uid;
+          setUser(cached);
+          setIsAdmin(cached.role === "super_admin");
+          setBackendError(null);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
         const result = await loadProfile(fbUser);
         if (!active || sequence !== syncSequenceRef.current) return;
         if (result.error) setBackendError(result.error);

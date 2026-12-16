@@ -213,6 +213,7 @@ export function clearAllApiCaches(): void {
   if (typeof window !== "undefined") {
     try {
       window.sessionStorage.removeItem(SUBJECTS_STORAGE_KEY);
+      window.sessionStorage.removeItem("batchnotes_profile_cache_v1");
     } catch {
       // ignore storage errors
     }
