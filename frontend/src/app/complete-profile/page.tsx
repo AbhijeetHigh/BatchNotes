@@ -11,7 +11,15 @@ import { saveProfile } from "@/lib/api";
 import { SECTIONS } from "@/lib/subjects";
 
 export default function CompleteProfilePage() {
-  const { firebaseUser, user, loading, needsProfileCompletion, refreshProfile, signOut } = useAuth();
+  const {
+    firebaseUser,
+    user,
+    loading,
+    needsProfileCompletion,
+    needsAgeConfirmation,
+    refreshProfile,
+    signOut,
+  } = useAuth();
   const router = useRouter();
   const [studentId, setStudentId] = useState("");
   const [section, setSection] = useState("");
@@ -42,13 +50,17 @@ export default function CompleteProfilePage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const errs: FormErrorItem[] = [];
-    if (studentId.trim().length < 3) {
-      errs.push({ fieldId: "cp-student-id", message: "Enter a valid Student ID (at least 3 characters)." });
+    const trimmedId = studentId.trim();
+    if (!/^\d{3,15}$/.test(trimmedId)) {
+      errs.push({
+        fieldId: "cp-student-id",
+        message: "Enter a valid numeric Student ID (digits only, 3 to 15 digits).",
+      });
     }
     if (!section) {
       errs.push({ fieldId: "cp-section", message: "Select a valid section (CSE 1 to CSE 5)." });
     }
-    if (!ageConfirmed) {
+    if (needsAgeConfirmation && !ageConfirmed) {
       errs.push({
         fieldId: "cp-age-confirm",
         message: formatAgeValidationError(),
@@ -116,12 +128,17 @@ export default function CompleteProfilePage() {
             <input
               id="cp-student-id"
               type="text"
-              placeholder="e.g. 24CSE042"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={15}
+              placeholder="e.g. 2410010042"
               value={studentId}
-              onChange={(e) => setStudentId(e.target.value)}
-              className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-fg uppercase focus:border-primary focus:outline-none"
+              onChange={(e) => setStudentId(e.target.value.replace(/\D/g, ""))}
+              className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-mono text-sm text-fg focus:border-primary focus:outline-none"
             />
-            <p className="mt-1 text-xs text-fg-subtle">Uniqueness is enforced across all students on the server.</p>
+            <p className="mt-1 text-xs text-fg-subtle">
+              Numeric digits only (unique &amp; locked after onboarding).
+            </p>
           </div>
 
           <div>
@@ -143,26 +160,28 @@ export default function CompleteProfilePage() {
             </select>
           </div>
 
-          <label
-            htmlFor="cp-age-confirm"
-            className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-bg px-3.5 py-3 text-xs leading-relaxed text-fg transition-colors hover:bg-sunken/60"
-          >
-            <input
-              id="cp-age-confirm"
-              type="checkbox"
-              required
-              checked={ageConfirmed}
-              onChange={(e) => setAgeConfirmed(e.target.checked)}
-              className="mt-0.5 size-4 shrink-0 accent-primary"
-            />
-            <span>
-              I confirm I am <strong>{MIN_AGE} or older</strong> and have read the{" "}
-              <Link href="/privacy" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
-                Privacy Policy
-              </Link>
-              .
-            </span>
-          </label>
+          {needsAgeConfirmation && (
+            <label
+              htmlFor="cp-age-confirm"
+              className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-bg px-3.5 py-3 text-xs leading-relaxed text-fg transition-colors hover:bg-sunken/60"
+            >
+              <input
+                id="cp-age-confirm"
+                type="checkbox"
+                required
+                checked={ageConfirmed}
+                onChange={(e) => setAgeConfirmed(e.target.checked)}
+                className="mt-0.5 size-4 shrink-0 accent-primary"
+              />
+              <span>
+                I confirm I am <strong>{MIN_AGE} or older</strong> and have read the{" "}
+                <Link href="/privacy" className="font-semibold text-primary underline underline-offset-2 hover:opacity-80">
+                  Privacy Policy
+                </Link>
+                .
+              </span>
+            </label>
+          )}
 
           <button
             type="submit"

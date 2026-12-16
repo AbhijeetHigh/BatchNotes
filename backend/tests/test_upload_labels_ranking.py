@@ -112,8 +112,8 @@ def test_upload_role_snapshot_ignores_client_spoof_and_allows_super_admin_correc
     cr_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_cr", email="cr@tint.edu.in", name="CR Hidden", auth_time=now_ts)
     fac_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac", email="prof.alpha@tict.edu.in", name="Prof Alpha", auth_time=now_ts)
 
-    _onboard_student(client, student_tok, name="Student Hidden", student_id="24CSE101", section="CSE 1")
-    _onboard_student(client, cr_tok, name="CR Hidden", student_id="24CSE102", section="CSE 1")
+    _onboard_student(client, student_tok, name="Student Hidden", student_id="24100101", section="CSE 1")
+    _onboard_student(client, cr_tok, name="CR Hidden", student_id="24100102", section="CSE 1")
     assert client.post("/api/v1/auth/age-consent", headers={"Authorization": f"Bearer {fac_tok}"}, json={"ageConfirmed": True}).status_code == 200
 
     assert client.post(
@@ -185,8 +185,8 @@ def test_show_faculty_name_flag_hides_student_cr_names_and_controls_faculty_name
     cr_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_cr", email="cr@tint.edu.in", name="Minor CR", auth_time=now_ts)
     fac_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac", email="prof.beta@tict.edu.in", name="Prof Beta", auth_time=now_ts)
 
-    _onboard_student(client, stud_tok, name="Minor Student", student_id="24CSE101", section="CSE 1")
-    _onboard_student(client, cr_tok, name="Minor CR", student_id="24CSE102", section="CSE 1")
+    _onboard_student(client, stud_tok, name="Minor Student", student_id="24100101", section="CSE 1")
+    _onboard_student(client, cr_tok, name="Minor CR", student_id="24100102", section="CSE 1")
     assert client.post("/api/v1/auth/age-consent", headers={"Authorization": f"Bearer {fac_tok}"}, json={"ageConfirmed": True}).status_code == 200
 
     assert client.post(
@@ -230,9 +230,9 @@ def test_library_server_side_sorting_helpful_votes_pagination_and_index(tmp_path
     cr_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_cr", email="cr@tint.edu.in", name="CR", auth_time=now_ts)
     fac_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac", email="prof@tict.edu.in", name="Prof", auth_time=now_ts)
 
-    _onboard_student(client, s1_tok, name="Student One", student_id="24CSE101", section="CSE 1")
-    _onboard_student(client, s2_tok, name="Student Two", student_id="24CSE102", section="CSE 2")
-    _onboard_student(client, cr_tok, name="CR", student_id="24CSE103", section="CSE 1")
+    _onboard_student(client, s1_tok, name="Student One", student_id="24100101", section="CSE 1")
+    _onboard_student(client, s2_tok, name="Student Two", student_id="24100102", section="CSE 2")
+    _onboard_student(client, cr_tok, name="CR", student_id="24100103", section="CSE 1")
     assert client.post("/api/v1/auth/age-consent", headers={"Authorization": f"Bearer {fac_tok}"}, json={"ageConfirmed": True}).status_code == 200
 
     assert client.post(

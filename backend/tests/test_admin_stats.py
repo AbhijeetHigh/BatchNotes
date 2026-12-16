@@ -142,8 +142,8 @@ def test_admin_stats_auth_empty_db_breakdown_and_60s_cache(tmp_path: Path, monke
     assert len(empty_body["stats"]["uploadsPerSubject"]) == 14
 
     # Populate data while still inside cache window (< 60s): should hit cache until 61s elapse
-    _onboard_student(client, student_tok, "Student One", "24CSE101", "CSE 1")
-    _onboard_student(client, student2_tok, "Student Two", "24CSE202", "CSE 2")
+    _onboard_student(client, student_tok, "Student One", "24100101", "CSE 1")
+    _onboard_student(client, student2_tok, "Student Two", "24100202", "CSE 2")
     n1 = _upload_note(client, student_tok, subject_id="maths", section="CSE 1", topic="Taylor Series", padding_kb=520)
     n2 = _upload_note(client, student2_tok, subject_id="physics", section="CSE 2", topic="Simple Harmonic Motion", padding_kb=520)
     n3 = _upload_note(client, student_tok, subject_id="maths", section="CSE 1", topic="Matrix Rank", padding_kb=10)

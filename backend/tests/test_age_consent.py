@@ -84,7 +84,7 @@ def test_unconfirmed_users_blocked_from_protected_endpoints_until_confirmed(tmp_
         client.put(
             "/api/v1/auth/me",
             headers={"Authorization": f"Bearer {seed_tok}"},
-            json={"fullName": "Seed User", "studentId": "24CSE900", "section": "CSE 1", "ageConfirmed": True},
+            json={"fullName": "Seed User", "studentId": "24100900", "section": "CSE 1", "ageConfirmed": True},
         ).status_code
         == 200
     )
@@ -109,7 +109,7 @@ def test_unconfirmed_users_blocked_from_protected_endpoints_until_confirmed(tmp_
     no_consent_prof = client.put(
         "/api/v1/auth/me",
         headers={"Authorization": f"Bearer {new_tok}"},
-        json={"fullName": "New User", "studentId": "24CSE901", "section": "CSE 2", "ageConfirmed": False},
+        json={"fullName": "New User", "studentId": "24100901", "section": "CSE 2", "ageConfirmed": False},
     )
     assert no_consent_prof.status_code == 403
 
@@ -119,7 +119,7 @@ def test_unconfirmed_users_blocked_from_protected_endpoints_until_confirmed(tmp_
         conn.execute(
             """
             INSERT INTO students (id, provider, full_name, email, role, student_id, section, profile_completed, age_confirmed, created_at, updated_at)
-            VALUES ('uid_legacy', 'google', 'Legacy Student', 'legacy@tint.edu.in', 'student', '24CSE777', 'CSE 3', 1, 0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')
+            VALUES ('uid_legacy', 'google', 'Legacy Student', 'legacy@tint.edu.in', 'student', '24100777', 'CSE 3', 1, 0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')
             """
         )
 
@@ -204,7 +204,7 @@ def test_age_confirmation_stored_once_with_policy_version_and_survives_profile_e
     first_res = client.put(
         "/api/v1/auth/me",
         headers=headers,
-        json={"fullName": "Once User", "studentId": "24CSE123", "section": "CSE 1", "ageConfirmed": True},
+        json={"fullName": "Once User", "studentId": "24100123", "section": "CSE 1", "ageConfirmed": True},
     )
     assert first_res.status_code == 200
     first_user = first_res.json()["user"]
@@ -223,7 +223,7 @@ def test_age_confirmation_stored_once_with_policy_version_and_survives_profile_e
     edit_prof = client.put(
         "/api/v1/auth/me",
         headers=headers,
-        json={"fullName": "Once User", "studentId": "24CSE123", "section": "CSE 2", "ageConfirmed": False},
+        json={"fullName": "Once User", "studentId": "24100123", "section": "CSE 2", "ageConfirmed": False},
     )
     assert edit_prof.status_code == 200
     assert edit_prof.json()["user"]["section"] == "CSE 2"
@@ -249,7 +249,7 @@ def test_unconfirmed_user_can_still_decline_and_delete_account(tmp_path: Path) -
         conn.execute(
             """
             INSERT INTO students (id, provider, full_name, email, role, student_id, section, profile_completed, age_confirmed, created_at, updated_at)
-            VALUES ('uid_decline', 'google', 'Minor User', 'minor@tint.edu.in', 'student', '24CSE888', 'CSE 4', 1, 0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')
+            VALUES ('uid_decline', 'google', 'Minor User', 'minor@tint.edu.in', 'student', '24100888', 'CSE 4', 1, 0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')
             """
         )
 
@@ -284,7 +284,7 @@ def test_legacy_sqlite_schema_migrates_age_columns_cleanly(tmp_path: Path) -> No
         """
     )
     conn.execute(
-        "INSERT INTO students VALUES ('u1', 'google', 'Old Student', 'old@tint.edu.in', 'student', '24CSE010', 'CSE 1', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')"
+        "INSERT INTO students VALUES ('u1', 'google', 'Old Student', 'old@tint.edu.in', 'student', '24100010', 'CSE 1', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')"
     )
     conn.commit()
     conn.close()
@@ -329,7 +329,7 @@ def test_legacy_boolean_confirmed_without_age_confirmed_min_prompts_reconsent(tm
         """
         INSERT INTO students VALUES (
             'uid_pre_min', 'google', 'Existing User', 'existing@tint.edu.in',
-            'student', '24CSE099', 'CSE 1', 1, 1, '2026-12-01T00:00:00Z',
+            'student', '24100099', 'CSE 1', 1, 1, '2026-12-01T00:00:00Z',
             '2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'
         )
         """
@@ -370,7 +370,7 @@ def test_raising_min_age_blocks_lower_confirmed_users_until_reconfirmed(tmp_path
     prof_res = client_16.put(
         "/api/v1/auth/me",
         headers=headers,
-        json={"fullName": "Raise User", "studentId": "24CSE444", "section": "CSE 1", "ageConfirmed": True},
+        json={"fullName": "Raise User", "studentId": "24100444", "section": "CSE 1", "ageConfirmed": True},
     )
     assert prof_res.status_code == 200
     assert prof_res.json()["user"]["ageConfirmedMin"] == 16

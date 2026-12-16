@@ -6,9 +6,13 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useAuth } from "@/components/AuthContext";
 import EqualizerLoader from "@/components/EqualizerLoader";
+import { acceptAgeConsent } from "@/lib/api";
 import { MIN_AGE, formatAgeValidationError, formatMinimumAgeLabel } from "@/lib/agePolicy";
 import { auth, firebaseInitError } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
+
+const MAX_SIGNIN_ATTEMPTS = 5;
+const SIGNIN_COOLDOWN_MS = 60_000;
 
 interface AuthCardProps {
   id?: string;
@@ -25,10 +29,17 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
   const [busy, setBusy] = useState(false);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [error, setError] = useState("");
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const failedAttemptsRef = useRef(0);
   const checkboxRef = useRef<HTMLInputElement>(null);
   const checkboxId = `${id}-age-confirm`;
 
   const handleGoogleSignIn = async () => {
+    if (Date.now() < cooldownUntil) {
+      const secs = Math.max(1, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setError(`Too many sign-in attempts. Please wait ${secs}s before trying again.`);
+      return;
+    }
     if (!ageConfirmed) {
       setError(formatAgeValidationError());
       checkboxRef.current?.focus();
@@ -50,6 +61,18 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
         throw new Error("Your Google account email must be verified before signing in.");
       }
 
+      const consentRes = await acceptAgeConsent(true);
+      if (!consentRes.ok) {
+        if (
+          consentRes.error.includes("Only authorised") ||
+          consentRes.error.includes("verified college") ||
+          consentRes.error.includes("Google sign-in")
+        ) {
+          await signOut();
+        }
+        throw new Error(consentRes.error);
+      }
+
       const result = await syncProfile();
       if (result.error) {
         if (
@@ -61,7 +84,14 @@ export function AuthCard({ id = "auth-panel", embedded = false }: AuthCardProps)
         }
         throw new Error(result.error);
       }
+      failedAttemptsRef.current = 0;
+      setCooldownUntil(0);
     } catch (err) {
+      failedAttemptsRef.current += 1;
+      if (failedAttemptsRef.current >= MAX_SIGNIN_ATTEMPTS) {
+        setCooldownUntil(Date.now() + SIGNIN_COOLDOWN_MS);
+        failedAttemptsRef.current = 0;
+      }
       setError(err instanceof Error ? err.message : "Google sign-in failed. Please try again.");
     } finally {
       setBusy(false);

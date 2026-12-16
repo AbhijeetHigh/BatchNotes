@@ -173,7 +173,7 @@ def test_delete_account_rejects_stale_and_missing_auth_time(tmp_path: Path) -> N
         client,
         fresh_tok,
         full_name="Alice Sen",
-        student_id="24CSE001",
+        student_id="24100001",
         section="CSE 1",
         topic="Rolle Theorem Notes",
     )
@@ -238,13 +238,13 @@ def test_delete_account_success_isolates_other_users_and_is_idempotent(tmp_path:
     )
 
     alice_note_1 = _register_and_upload(
-        client, alice_tok, full_name="Alice Sen", student_id="24CSE101", section="CSE 1", topic="Taylor Series"
+        client, alice_tok, full_name="Alice Sen", student_id="24100101", section="CSE 1", topic="Taylor Series"
     )
     alice_note_2 = _register_and_upload(
-        client, alice_tok, full_name="Alice Sen", student_id="24CSE101", section="CSE 1", topic="Mean Value Theorem"
+        client, alice_tok, full_name="Alice Sen", student_id="24100101", section="CSE 1", topic="Mean Value Theorem"
     )
     bob_note = _register_and_upload(
-        client, bob_tok, full_name="Bob Roy", student_id="24CSE202", section="CSE 2", topic="Matrix Rank Notes"
+        client, bob_tok, full_name="Bob Roy", student_id="24100202", section="CSE 2", topic="Matrix Rank Notes"
     )
 
     db: Database = app.state.database
@@ -304,7 +304,7 @@ def test_delete_account_success_isolates_other_users_and_is_idempotent(tmp_path:
     # Ensure privacy audit log contains zero PII or raw identifiers.
     combined_logs = "\n".join(rec.getMessage() for rec in caplog.records if rec.name == "batchnotes.privacy")
     assert "account_deletion" in combined_logs
-    for sensitive in ("alice.sen@tint.edu.in", "Alice Sen", "24CSE101", "uid_alice_secret", alice_note_1["id"], alice_note_2["id"]):
+    for sensitive in ("alice.sen@tint.edu.in", "Alice Sen", "24100101", "uid_alice_secret", alice_note_1["id"], alice_note_2["id"]):
         assert sensitive not in combined_logs
 
 
@@ -333,7 +333,7 @@ def test_delete_account_storage_failure_blocks_completion_and_retries_cleanly(
         auth_time=now,
     )
     _register_and_upload(
-        client, tok, full_name="Retry Student", student_id="24CSE303", section="CSE 3", topic="Gauss Divergence"
+        client, tok, full_name="Retry Student", student_id="24100303", section="CSE 3", topic="Gauss Divergence"
     )
 
     real_delete = app_main.delete_note_pdf
@@ -418,7 +418,7 @@ def test_delete_account_returns_503_without_firebase_delete_config(tmp_path: Pat
         auth_time=now,
     )
     note = _register_and_upload(
-        client, tok, full_name="Noconfig Student", student_id="24CSE404", section="CSE 4", topic="OpAmp Inverting"
+        client, tok, full_name="Noconfig Student", student_id="24100404", section="CSE 4", topic="OpAmp Inverting"
     )
 
     resp = client.delete("/api/v1/account", headers={"Authorization": f"Bearer {tok}"})
@@ -508,7 +508,7 @@ def test_delete_account_faculty_anonymizes_module_documents_and_stays_gone(tmp_p
         auth_time=now,
     )
     _register_and_upload(
-        client, student_tok, full_name="Student One", student_id="24CSE505", section="CSE 5", topic="Fourier Series"
+        client, student_tok, full_name="Student One", student_id="24100505", section="CSE 5", topic="Fourier Series"
     )
 
     admin_tok = _mint_id_token(

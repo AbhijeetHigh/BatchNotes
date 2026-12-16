@@ -314,7 +314,7 @@ def test_role_grant_revoke_expiry_one_active_and_immediate_cache_invalidation(tm
         priv, project_id=cfg.firebase_project_id, uid="uid_prof", email="prof.roy@tict.edu.in", name="Prof Roy", auth_time=now_ts
     )
 
-    _onboard_student(client, alice_tok, name="Alice Roy", student_id="24CSE101", section="CSE 1")
+    _onboard_student(client, alice_tok, name="Alice Roy", student_id="24100101", section="CSE 1")
 
     # Public config exposes ONLY CONTACT_EMAIL, never super admin emails/UIDs.
     pub_cfg = client.get("/api/v1/public-config")
@@ -437,11 +437,11 @@ def test_role_grant_revoke_expiry_one_active_and_immediate_cache_invalidation(tm
     assert actions["role_grant"]["scope"] != ""
 
     # Grant Prof Roy subject scope 'maths:CSE 1' -> can view/synthesize CSE 1 Maths, NOT CSE 2 Maths.
-    _onboard_student(client, alice_tok, name="Alice Roy", student_id="24CSE101", section="CSE 1")
+    _onboard_student(client, alice_tok, name="Alice Roy", student_id="24100101", section="CSE 1")
     bob_tok = _mint_id_token(
         priv, project_id=cfg.firebase_project_id, uid="uid_bob", email="bob@tint.edu.in", name="Bob", auth_time=now_ts
     )
-    _onboard_student(client, bob_tok, name="Bob", student_id="24CSE201", section="CSE 2")
+    _onboard_student(client, bob_tok, name="Bob", student_id="24100201", section="CSE 2")
     n_cse1 = _upload_note(client, alice_tok, topic="CSE1 Maths", subject_id="maths", section="CSE 1")
     n_cse2 = _upload_note(client, bob_tok, topic="CSE2 Maths", subject_id="maths", section="CSE 2")
 

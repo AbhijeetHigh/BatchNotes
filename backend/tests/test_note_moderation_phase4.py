@@ -112,7 +112,7 @@ def test_soft_delete_and_cooling_off_permanent_delete_rules(tmp_path: Path, monk
     fac_maths_stale_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac_maths", email="prof.maths@tict.edu.in", name="Prof Maths", auth_time=stale_ts)
     fac_phys_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac_phys", email="prof.phys@tict.edu.in", name="Prof Phys", auth_time=now_ts)
 
-    _onboard_student(client, author_tok, name="Author One", student_id="24CSE601", section="CSE 1")
+    _onboard_student(client, author_tok, name="Author One", student_id="24100601", section="CSE 1")
     _confirm_age(client, fac_maths_tok)
     _confirm_age(client, fac_phys_tok)
 
@@ -246,7 +246,7 @@ def test_copyright_illegal_bypass_requires_second_confirm_and_cooloff_zero_disab
     author_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_author", email="author@tint.edu.in", name="Author One", auth_time=now_ts)
     fac_tok = _mint_id_token(priv, project_id=cfg.firebase_project_id, uid="uid_fac", email="prof.alpha@tict.edu.in", name="Prof Alpha", auth_time=now_ts)
 
-    _onboard_student(client, author_tok, name="Author One", student_id="24CSE602", section="CSE 1")
+    _onboard_student(client, author_tok, name="Author One", student_id="24100602", section="CSE 1")
     _confirm_age(client, fac_tok)
     assert client.post(
         "/api/v1/admin/roles/grant",
@@ -286,7 +286,7 @@ def test_copyright_illegal_bypass_requires_second_confirm_and_cooloff_zero_disab
     cfg_zero = _make_settings(tmp_path / "zero", hard_delete_cooloff_hours=0)
     verifier_zero = FirebaseVerifier(cfg_zero.firebase_project_id, fixed_keys={"test-kid": pub})
     client_zero = TestClient(app_main.create_app(cfg_zero, verifier=verifier_zero))
-    _onboard_student(client_zero, author_tok, name="Author One", student_id="24CSE603", section="CSE 1")
+    _onboard_student(client_zero, author_tok, name="Author One", student_id="24100603", section="CSE 1")
     n2 = _upload_note(client_zero, author_tok, topic="Immediate Delete Disabled Cooloff")
     res_zero = client_zero.post(
         f"/api/v1/moderation/notes/{n2['id']}/permanent-delete",
