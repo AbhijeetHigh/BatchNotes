@@ -433,17 +433,7 @@ def create_app(
 
     @app.get("/api/v1/health")
     async def health() -> dict:
-        """Render health check; verify API and configured database availability."""
-        try:
-            with db.connect() as conn:
-                conn.execute("SELECT 1").fetchone()
-            cfg.data_dir.mkdir(parents=True, exist_ok=True)
-            cfg.uploads_dir.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            return JSONResponse(
-                status_code=503,
-                content={"ok": False, "service": "batchnotes-fastapi-backend", "error": "Backend storage is unavailable."},
-            )
+        """Render warm-up & liveness check without hitting the database."""
         return {
             "ok": True,
             "service": "batchnotes-fastapi-backend",

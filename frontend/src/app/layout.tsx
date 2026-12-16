@@ -38,6 +38,15 @@ export const metadata: Metadata = {
   },
 };
 
+const API_ORIGIN = (() => {
+  const raw = process.env.NEXT_PUBLIC_API_BASE_URL || "https://batchnotes-1.onrender.com/api/v1";
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return "";
+  }
+})();
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
@@ -45,6 +54,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${rethinkSans.variable} ${figtree.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        {API_ORIGIN && <link rel="preconnect" href={API_ORIGIN} crossOrigin="anonymous" />}
+      </head>
       <body className="min-h-screen bg-bg text-fg font-sans antialiased">
         <MotionRoot>
           <AuthProvider>

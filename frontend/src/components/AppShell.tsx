@@ -57,6 +57,7 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
     loading,
     profileVerified,
     syncingProfile,
+    isWaking,
     needsProfileCompletion,
     needsAgeConfirmation,
     isAdmin,
@@ -399,7 +400,9 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
                 <div>
                   <p className="font-bold text-fg">Connecting to server…</p>
                   <p className="text-fg-muted">
-                    Syncing your BatchNotes profile. The server may take up to a minute if waking up.
+                    {isWaking
+                      ? "The server is waking up. This can take up to a minute."
+                      : "Syncing your BatchNotes profile."}
                   </p>
                 </div>
               </div>

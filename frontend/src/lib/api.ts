@@ -273,49 +273,187 @@ async function getIdToken(forceRefresh = false, explicitUser?: import("firebase/
   }
 }
 
+const REQUEST_TIMEOUT_MS = 15_000;
+const RETRY_WINDOW_MS = 60_000;
+const TRANSIENT_GATEWAY_STATUSES = new Set([502, 503, 504]);
+const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+let backendWaking = false;
+let activeSlowRequests = 0;
+const wakingListeners = new Set<(waking: boolean) => void>();
+
+function setBackendWaking(next: boolean): void {
+  if (backendWaking === next) return;
+  backendWaking = next;
+  for (const listener of wakingListeners) {
+    listener(next);
+  }
+}
+
+export function subscribeBackendWaking(listener: (waking: boolean) => void): () => void {
+  wakingListeners.add(listener);
+  listener(backendWaking);
+  return () => {
+    wakingListeners.delete(listener);
+  };
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export async function apiRequest<T extends Record<string, unknown>>(
   path: string,
   options: RequestInit = {},
   authenticatedUser?: import("firebase/auth").User | null,
 ): Promise<ApiResponse<T>> {
   const url = `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+  const method = (options.method || "GET").toUpperCase();
+  const canRetryTransient = IDEMPOTENT_METHODS.has(method);
+  const startedAt = Date.now();
+  let refreshed401 = false;
+  let forceNextToken = false;
+  let transientAttempts = 0;
+  let markedSlow = false;
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const headers = new Headers(options.headers);
-    const token = await getIdToken(attempt === 1, authenticatedUser);
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
-    }
+  const slowTimer =
+    typeof window !== "undefined"
+      ? window.setTimeout(() => {
+          markedSlow = true;
+          activeSlowRequests += 1;
+          setBackendWaking(true);
+        }, 3500)
+      : null;
 
-    try {
-      const resp = await fetch(url, { ...options, headers });
-      if (resp.status === 401 && attempt === 0 && auth?.currentUser) {
-        continue;
-      }
-      const ct = resp.headers.get("content-type") || "";
-      const data = ct.includes("application/json")
-        ? ((await resp.json().catch(() => ({}))) as Record<string, unknown>)
-        : {};
-      if (!resp.ok || data.ok === false) {
-        const msg =
-          typeof data.error === "string" && data.error
-            ? data.error
-            : resp.status === 404 && ct.includes("text/html")
-              ? `Backend API not found at ${url}. Configure BACKEND_URL or NEXT_PUBLIC_API_BASE_URL.`
-              : `Request failed (${resp.status}).`;
-        return { ok: false, status: resp.status, error: msg };
-      }
-      return { ...(data as T), ok: true, status: resp.status };
-    } catch {
-      return {
-        ok: false,
-        status: 0,
-        error: `Cannot reach BatchNotes backend at ${url}. Ensure FastAPI is running.`,
-      };
+  const cleanupSlow = () => {
+    if (slowTimer !== null) window.clearTimeout(slowTimer);
+    if (markedSlow) {
+      activeSlowRequests = Math.max(0, activeSlowRequests - 1);
+      if (activeSlowRequests === 0) setBackendWaking(false);
     }
+  };
+
+  try {
+    while (true) {
+      if (options.signal?.aborted) {
+        return { ok: false, status: 0, error: "Request cancelled." };
+      }
+
+      const headers = new Headers(options.headers);
+      const token = await getIdToken(forceNextToken, authenticatedUser);
+      forceNextToken = false;
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/json");
+      }
+
+      const controller = new AbortController();
+      let timedOut = false;
+      const timeoutId = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, REQUEST_TIMEOUT_MS);
+      const onExternalAbort = () => controller.abort();
+      options.signal?.addEventListener("abort", onExternalAbort, { once: true });
+
+      try {
+        const resp = await fetch(url, { ...options, headers, signal: controller.signal });
+        window.clearTimeout(timeoutId);
+        options.signal?.removeEventListener("abort", onExternalAbort);
+
+        if (resp.status === 401 && !refreshed401 && (authenticatedUser || auth?.currentUser)) {
+          refreshed401 = true;
+          forceNextToken = true;
+          continue;
+        }
+
+        if (
+          canRetryTransient &&
+          TRANSIENT_GATEWAY_STATUSES.has(resp.status) &&
+          Date.now() - startedAt < RETRY_WINDOW_MS
+        ) {
+          if (!markedSlow) {
+            markedSlow = true;
+            activeSlowRequests += 1;
+            setBackendWaking(true);
+          }
+          const delayMs = Math.min(1000 * 2 ** transientAttempts, 8000);
+          transientAttempts += 1;
+          if (Date.now() - startedAt + delayMs < RETRY_WINDOW_MS) {
+            await sleepWithAbort(delayMs, options.signal);
+            continue;
+          }
+        }
+
+        const ct = resp.headers.get("content-type") || "";
+        const data = ct.includes("application/json")
+          ? ((await resp.json().catch(() => ({}))) as Record<string, unknown>)
+          : {};
+        if (!resp.ok || data.ok === false) {
+          const msg =
+            typeof data.error === "string" && data.error
+              ? data.error
+              : resp.status === 404 && ct.includes("text/html")
+                ? `Backend API not found at ${url}. Configure BACKEND_URL or NEXT_PUBLIC_API_BASE_URL.`
+                : `Request failed (${resp.status}).`;
+          return { ok: false, status: resp.status, error: msg };
+        }
+        return { ...(data as T), ok: true, status: resp.status };
+      } catch (err) {
+        window.clearTimeout(timeoutId);
+        options.signal?.removeEventListener("abort", onExternalAbort);
+
+        if (options.signal?.aborted && !timedOut) {
+          return { ok: false, status: 0, error: "Request cancelled." };
+        }
+        if (err instanceof DOMException && err.name === "AbortError" && !timedOut) {
+          return { ok: false, status: 0, error: "Request cancelled." };
+        }
+
+        if (canRetryTransient && Date.now() - startedAt < RETRY_WINDOW_MS) {
+          if (!markedSlow) {
+            markedSlow = true;
+            activeSlowRequests += 1;
+            setBackendWaking(true);
+          }
+          const delayMs = Math.min(1000 * 2 ** transientAttempts, 8000);
+          transientAttempts += 1;
+          if (Date.now() - startedAt + delayMs < RETRY_WINDOW_MS) {
+            try {
+              await sleepWithAbort(delayMs, options.signal);
+              continue;
+            } catch {
+              return { ok: false, status: 0, error: "Request cancelled." };
+            }
+          }
+        }
+
+        return {
+          ok: false,
+          status: 0,
+          error: timedOut
+            ? `BatchNotes server timed out at ${url}. The server may still be waking up; please retry.`
+            : `Cannot reach BatchNotes backend at ${url}. Ensure FastAPI is running.`,
+        };
+      }
+    }
+  } finally {
+    cleanupSlow();
   }
-  return { ok: false, status: 401, error: "Authentication expired. Please sign in again." };
 }
 
 let cachedSubjects: Subject[] | null = null;

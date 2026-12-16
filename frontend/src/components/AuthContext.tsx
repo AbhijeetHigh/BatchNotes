@@ -2,7 +2,13 @@
 
 import { onAuthStateChanged, signOut as fbSignOut, type User } from "firebase/auth";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { clearAllApiCaches, fetchAdminMe, fetchMe } from "@/lib/api";
+import {
+  clearAllApiCaches,
+  fetchAdminMe,
+  fetchMe,
+  prewarmBackend,
+  subscribeBackendWaking,
+} from "@/lib/api";
 import { MIN_AGE } from "@/lib/agePolicy";
 import { auth } from "@/lib/firebase";
 import { SECTIONS, type StudentProfile } from "@/lib/subjects";
@@ -18,6 +24,7 @@ interface AuthContextValue {
   loading: boolean;
   profileVerified: boolean;
   syncingProfile: boolean;
+  isWaking: boolean;
   needsProfileCompletion: boolean;
   needsAgeConfirmation: boolean;
   isAdmin: boolean;
@@ -113,6 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [profileVerified, setProfileVerified] = useState(false);
   const [syncingProfile, setSyncingProfile] = useState(false);
+  const [isWaking, setIsWaking] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
   const syncPausedRef = useRef(false);
@@ -171,6 +179,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setBackendError(res.error);
     return { user: null, error: res.error };
+  }, []);
+
+  useEffect(() => {
+    prewarmBackend();
+    return subscribeBackendWaking(setIsWaking);
   }, []);
 
   useEffect(() => {
@@ -260,6 +273,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         profileVerified,
         syncingProfile,
+        isWaking,
         needsProfileCompletion: !!user && isProfileIncomplete(user),
         needsAgeConfirmation: !!user && (user.ageConfirmedMin ?? 0) < (user.minAge ?? MIN_AGE),
         isAdmin,
