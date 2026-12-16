@@ -218,6 +218,20 @@ export function clearAllApiCaches(): void {
     } catch {
       // ignore storage errors
     }
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && k.startsWith("batchnotes_profile_v1:")) {
+          toRemove.push(k);
+        }
+      }
+      for (const k of toRemove) {
+        window.localStorage.removeItem(k);
+      }
+    } catch {
+      // ignore storage errors
+    }
   }
 }
 

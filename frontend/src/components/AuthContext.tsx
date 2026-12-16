@@ -16,6 +16,8 @@ interface AuthContextValue {
   firebaseUser: User | null;
   user: StudentProfile | null;
   loading: boolean;
+  profileVerified: boolean;
+  syncingProfile: boolean;
   needsProfileCompletion: boolean;
   needsAgeConfirmation: boolean;
   isAdmin: boolean;
@@ -27,6 +29,66 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const PROFILE_CACHE_PREFIX = "batchnotes_profile_v1:";
+const PROFILE_CACHE_TTL_MS = 15 * 60 * 1000;
+
+function readSafeProfileCache(uid: string): StudentProfile | null {
+  if (typeof window === "undefined" || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${PROFILE_CACHE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { user?: StudentProfile; savedAt?: number };
+    if (
+      !parsed?.user ||
+      typeof parsed.savedAt !== "number" ||
+      Date.now() - parsed.savedAt > PROFILE_CACHE_TTL_MS
+    ) {
+      window.localStorage.removeItem(`${PROFILE_CACHE_PREFIX}${uid}`);
+      return null;
+    }
+    // Never trust cached elevated role or email before live /auth/me confirms.
+    return {
+      ...parsed.user,
+      email: "",
+      role: "student",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeSafeProfileCache(uid: string, profile: StudentProfile | null): void {
+  if (typeof window === "undefined" || !uid) return;
+  const key = `${PROFILE_CACHE_PREFIX}${uid}`;
+  try {
+    if (!profile) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    // Store minimal non-sensitive shell metadata only (NO tokens, NO email).
+    const safeSnapshot: StudentProfile = {
+      id: profile.id,
+      provider: profile.provider,
+      fullName: profile.fullName,
+      email: "",
+      role: "student",
+      studentId: profile.studentId,
+      section: profile.section,
+      profileCompleted: profile.profileCompleted,
+      ageConfirmed: profile.ageConfirmed,
+      ageConfirmedMin: profile.ageConfirmedMin,
+      minAge: profile.minAge,
+      ageConfirmedAt: profile.ageConfirmedAt,
+      policyVersionAccepted: profile.policyVersionAccepted,
+      skipProfileCompletion: profile.skipProfileCompletion,
+      createdAt: profile.createdAt,
+      updatedAt: profile.updatedAt,
+    };
+    window.localStorage.setItem(key, JSON.stringify({ user: safeSnapshot, savedAt: Date.now() }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function isProfileIncomplete(profile: StudentProfile | null): boolean {
   if (!profile) return true;
@@ -49,6 +111,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [user, setUser] = useState<StudentProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileVerified, setProfileVerified] = useState(false);
+  const [syncingProfile, setSyncingProfile] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [backendError, setBackendError] = useState<string | null>(null);
   const syncPausedRef = useRef(false);
@@ -57,9 +121,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loadProfile = useCallback(async (fbUser: User | null): Promise<ProfileSyncResult> => {
     if (!fbUser) {
+      if (lastUidRef.current) writeSafeProfileCache(lastUidRef.current, null);
       lastUidRef.current = null;
       setUser(null);
       setIsAdmin(false);
+      setProfileVerified(false);
+      setSyncingProfile(false);
       setBackendError(null);
       return { user: null, error: null };
     }
@@ -67,7 +134,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearAllApiCaches();
     }
     lastUidRef.current = fbUser.uid;
+    setSyncingProfile(true);
     const res = await fetchMe(fbUser);
+    setSyncingProfile(false);
     if (res.ok) {
       setUser((prev) => {
         if (prev && prev.role !== res.user.role && typeof window !== "undefined") {
@@ -79,6 +148,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         return res.user;
       });
+      writeSafeProfileCache(fbUser.uid, res.user);
+      setProfileVerified(true);
       setBackendError(null);
       if (res.user.role === "super_admin") {
         setIsAdmin(true);
@@ -92,8 +163,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return { user: res.user, error: null };
     }
-    setUser(null);
-    setIsAdmin(false);
+    if (res.status === 401 || res.status === 403) {
+      writeSafeProfileCache(fbUser.uid, null);
+      setUser(null);
+      setIsAdmin(false);
+      setProfileVerified(false);
+    }
     setBackendError(res.error);
     return { user: null, error: res.error };
   }, []);
@@ -115,17 +190,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!fbUser) {
           setUser(null);
           setIsAdmin(false);
+          setProfileVerified(false);
+          setSyncingProfile(false);
           setBackendError(null);
           setLoading(false);
           return;
         }
 
         if (syncPausedRef.current) return;
-        setLoading(true);
+        const cached = readSafeProfileCache(fbUser.uid);
+        if (cached) {
+          setUser(cached);
+        } else {
+          setUser(null);
+        }
+        setIsAdmin(false);
+        setProfileVerified(false);
+        setLoading(false);
+
         const result = await loadProfile(fbUser);
         if (!active || sequence !== syncSequenceRef.current) return;
         if (result.error) setBackendError(result.error);
-        setLoading(false);
       },
       (error) => {
         if (!active) return;
@@ -155,12 +240,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [syncProfile]);
 
   const signOut = useCallback(async () => {
+    if (lastUidRef.current) writeSafeProfileCache(lastUidRef.current, null);
     clearAllApiCaches();
     lastUidRef.current = null;
     if (auth) await fbSignOut(auth);
     setFirebaseUser(null);
     setUser(null);
     setIsAdmin(false);
+    setProfileVerified(false);
+    setSyncingProfile(false);
     setBackendError(null);
   }, []);
 
@@ -170,6 +258,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         firebaseUser,
         user,
         loading,
+        profileVerified,
+        syncingProfile,
         needsProfileCompletion: !!user && isProfileIncomplete(user),
         needsAgeConfirmation: !!user && (user.ageConfirmedMin ?? 0) < (user.minAge ?? MIN_AGE),
         isAdmin,
