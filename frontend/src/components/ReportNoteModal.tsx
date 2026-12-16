@@ -21,9 +21,15 @@ export function ReportNoteModal({ note, onClose, onSubmitted }: ReportNoteModalP
   const [submitting, setSubmitting] = useState(false);
 
   const selectRef = useRef<HTMLSelectElement>(null);
+  const onCloseRef = useRef(onClose);
+  const submittingRef = useRef(submitting);
+  onCloseRef.current = onClose;
+  submittingRef.current = submitting;
+
+  const noteId = note?.id ?? null;
 
   useEffect(() => {
-    if (!note) return;
+    if (!noteId) return;
     setReason("wrong/misleading");
     setDetails("");
     setError("");
@@ -33,8 +39,8 @@ export function ReportNoteModal({ note, onClose, onSubmitted }: ReportNoteModalP
       selectRef.current?.focus();
     }, 15);
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) {
-        onClose();
+      if (e.key === "Escape" && !submittingRef.current) {
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", handleKey);
@@ -42,7 +48,7 @@ export function ReportNoteModal({ note, onClose, onSubmitted }: ReportNoteModalP
       window.clearTimeout(timer);
       window.removeEventListener("keydown", handleKey);
     };
-  }, [note, onClose, submitting]);
+  }, [noteId]);
 
   if (!note) return null;
 
