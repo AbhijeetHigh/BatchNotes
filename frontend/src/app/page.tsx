@@ -21,6 +21,7 @@ import {
   AnimatedHeadline,
   NavUnderlineLink,
 } from "@/components/TypeMotion";
+import { prewarmBackend } from "@/lib/api";
 import { firebaseInitError } from "@/lib/firebase";
 import { PROGRAMMES } from "@/lib/subjects";
 import { useCanRender3D } from "@/lib/useCanRender3D";
@@ -103,6 +104,7 @@ export default function LandingPage() {
     const isDark = saved === "dark";
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
+    prewarmBackend();
   }, []);
 
   useEffect(() => {
