@@ -55,6 +55,9 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
     user,
     firebaseUser,
     loading,
+    profileVerified,
+    syncingProfile,
+    isWaking,
     needsProfileCompletion,
     needsAgeConfirmation,
     isAdmin,
@@ -70,8 +73,11 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   const [retrying, setRetrying] = useState(false);
   const [moderationBadge, setModerationBadge] = useState(0);
   const isStaffModerator =
-    user?.role === "cr" || user?.role === "faculty" || user?.role === "super_admin";
-  const isFacultyLike = user?.role === "faculty" || user?.role === "super_admin" || user?.role === "teacher";
+    profileVerified &&
+    (user?.role === "cr" || user?.role === "faculty" || user?.role === "super_admin");
+  const isFacultyLike =
+    profileVerified &&
+    (user?.role === "faculty" || user?.role === "super_admin" || user?.role === "teacher");
 
   const baseNavGroups = (() => {
     if (isFacultyLike) {
@@ -108,8 +114,9 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
   const navGroups: Array<{
     heading: string;
     items: Array<{ label: string; href: string; icon: typeof LayoutDashboard; badge?: number }>;
-  }> = isAdmin
-    ? [
+  }> =
+    profileVerified && isAdmin
+      ? [
         ...baseNavGroups,
         {
           heading: "Admin",
@@ -156,13 +163,13 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
     if (loading) return;
     if (!firebaseUser) {
       router.replace("/");
-    } else if (user && needsProfileCompletion) {
+    } else if (profileVerified && user && needsProfileCompletion) {
       router.replace("/complete-profile");
     }
-  }, [loading, firebaseUser, user, needsProfileCompletion, router]);
+  }, [loading, firebaseUser, profileVerified, user, needsProfileCompletion, router]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!profileVerified || !user) return;
     if (
       pathname.startsWith("/ai-desk") &&
       user.role !== "faculty" &&
@@ -171,72 +178,25 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
     ) {
       router.replace("/dashboard");
     }
-  }, [pathname, user, router]);
+  }, [pathname, profileVerified, user, router]);
 
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
 
-  if (loading || (!user && !backendError)) {
+  if (loading) {
     return (
       <EqualizerLoader
         fullScreen
         size="lg"
-        label="Loading your BatchNotes workspace…"
-        slowHint="The server is waking up. This can take up to a minute."
+        label="Checking your session…"
       />
     );
   }
 
-  if (backendError && !user) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-bg p-4">
-        <div className="w-full max-w-md rounded-xl border border-danger/30 bg-surface p-6 text-center shadow-sm">
-          <h1 className="font-display text-xl font-bold text-fg">Backend Unavailable</h1>
-          <p className="mt-2 text-sm text-fg-muted">{backendError}</p>
-          {retrying && (
-            <div className="mt-4">
-              <EqualizerLoader
-                size="md"
-                label="Reconnecting to server…"
-                slowHint="The server is waking up. This can take up to a minute."
-                slowAfterMs={3000}
-              />
-            </div>
-          )}
-          <div className="mt-5 flex justify-center gap-2.5">
-            <button
-              type="button"
-              disabled={retrying}
-              onClick={async () => {
-                setRetrying(true);
-                try {
-                  await refreshProfile();
-                } finally {
-                  setRetrying(false);
-                }
-              }}
-              className="inline-flex min-h-10 min-w-28 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary disabled:opacity-60"
-            >
-              {retrying ? <EqualizerLoader size="sm" label="Retrying…" /> : "Retry"}
-            </button>
-            <button
-              type="button"
-              disabled={retrying}
-              onClick={() => signOut()}
-              className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-fg hover:bg-sunken disabled:opacity-50"
-            >
-              Sign Out
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (!firebaseUser || (profileVerified && user && needsProfileCompletion)) return null;
 
-  if (!user || needsProfileCompletion) return null;
-
-  if (needsAgeConfirmation) {
+  if (profileVerified && needsAgeConfirmation) {
     return <AgeConsentGate />;
   }
 
@@ -298,19 +258,28 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
       <div className="mt-4 space-y-2.5 border-t border-border pt-3.5">
         <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-2.5 py-2 shadow-xs">
           <div className="grid size-8 shrink-0 place-items-center rounded-full bg-primary-soft font-mono text-xs font-bold text-primary">
-            {initials(user.fullName)}
+            {user ? initials(user.fullName) : "BN"}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-bold text-fg">{user.fullName}</p>
-            <p className="truncate font-mono text-xs text-fg-subtle">
-              {user.role === "super_admin"
-                ? "Super Admin"
-                : user.role === "faculty" || user.role === "teacher"
-                  ? "Faculty"
-                  : user.role === "cr"
-                    ? `CR · ${user.roleScopeValue || user.section}, ${user.studentId}`
-                    : `${user.section}, ${user.studentId}`}
-            </p>
+            {user ? (
+              <>
+                <p className="truncate text-xs font-bold text-fg">{user.fullName}</p>
+                <p className="truncate font-mono text-xs text-fg-subtle">
+                  {profileVerified && user.role === "super_admin"
+                    ? "Super Admin"
+                    : profileVerified && (user.role === "faculty" || user.role === "teacher")
+                      ? "Faculty"
+                      : profileVerified && user.role === "cr"
+                        ? `CR · ${user.roleScopeValue || user.section}, ${user.studentId}`
+                        : `${user.section || "Student"}, ${user.studentId || "Verified"}`}
+                </p>
+              </>
+            ) : (
+              <div className="space-y-1.5 py-0.5">
+                <div className="h-3 w-24 animate-pulse rounded bg-sunken" />
+                <div className="h-2.5 w-16 animate-pulse rounded bg-sunken" />
+              </div>
+            )}
           </div>
         </div>
         <button
@@ -396,9 +365,11 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
 
           <div className="flex items-center gap-2">
             <CommandPalette />
-            <span className="hidden rounded-full border border-primary/20 bg-primary-soft px-2.5 py-0.5 font-mono text-xs font-semibold text-primary lg:inline-block">
-              {user.section}
-            </span>
+            {user?.section && (
+              <span className="hidden rounded-full border border-primary/20 bg-primary-soft px-2.5 py-0.5 font-mono text-xs font-semibold text-primary lg:inline-block">
+                {user.section}
+              </span>
+            )}
             <button
               type="button"
               onClick={toggleTheme}
@@ -417,7 +388,73 @@ export function AppShell({ title, children }: { title: string; children: ReactNo
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-6">
+          {!user && syncingProfile && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary-soft/60 px-4 py-3 text-xs text-fg"
+            >
+              <div className="flex items-center gap-3">
+                <EqualizerLoader size="sm" label="" />
+                <div>
+                  <p className="font-bold text-fg">Connecting to server…</p>
+                  <p className="text-fg-muted">
+                    {isWaking
+                      ? "The server is waking up. This can take up to a minute."
+                      : "Syncing your BatchNotes profile."}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {backendError && (
+            <div
+              role="alert"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-xs text-danger"
+            >
+              <span>{backendError}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={retrying}
+                  onClick={async () => {
+                    setRetrying(true);
+                    try {
+                      await refreshProfile();
+                    } finally {
+                      setRetrying(false);
+                    }
+                  }}
+                  className="rounded-lg bg-danger px-3 py-1.5 font-bold text-on-primary disabled:opacity-60"
+                >
+                  {retrying ? "Retrying…" : "Retry"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => signOut()}
+                  className="rounded-lg border border-danger/40 bg-surface px-3 py-1.5 font-bold text-danger"
+                >
+                  Sign Out
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!user ? (
+            <div className="space-y-4" aria-hidden="true">
+              <div className="h-24 animate-pulse rounded-2xl border border-border bg-surface" />
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="h-32 animate-pulse rounded-2xl border border-border bg-surface" />
+                <div className="h-32 animate-pulse rounded-2xl border border-border bg-surface" />
+                <div className="h-32 animate-pulse rounded-2xl border border-border bg-surface" />
+              </div>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
       </div>
     </div>
   );

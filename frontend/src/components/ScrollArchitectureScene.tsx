@@ -48,10 +48,13 @@ export function ScrollArchitectureScene({
     const container = containerRef.current;
     if (!container) return;
 
+    const useAntialias =
+      !window.matchMedia("(pointer: coarse)").matches && window.innerWidth >= 768;
+
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: useAntialias,
         alpha: true,
         powerPreference: "high-performance",
       });
@@ -63,7 +66,7 @@ export function ScrollArchitectureScene({
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const initialTokens = readPaletteTokens();
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.style.display = "block";
     renderer.domElement.style.width = "100%";
@@ -245,21 +248,53 @@ export function ScrollArchitectureScene({
       rig.rotation.x += (targetRigX - rig.rotation.x) * lerpAlpha;
     };
 
+    let isInViewport = true;
+    let isTabVisible = !document.hidden;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTimestamp) / 1000));
+      lastTimestamp = now;
+      elapsed += dt;
+      updatePose(elapsed, dt);
+      renderer.render(scene, camera);
+    };
+
+    const syncLoop = () => {
+      if (prefersReducedMotion) return;
+      if (isInViewport && isTabVisible) {
+        lastTimestamp = performance.now();
+        renderer.setAnimationLoop(tick);
+      } else {
+        renderer.setAnimationLoop(null);
+      }
+    };
+
+    const intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        isInViewport = entries.some((entry) => entry.isIntersecting);
+        syncLoop();
+      },
+      { threshold: 0.01 },
+    );
+    intersectionObserver.observe(container);
+
+    const onVisibilityChange = () => {
+      isTabVisible = !document.hidden;
+      syncLoop();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     if (prefersReducedMotion) {
       updatePose(0, 1);
       renderer.render(scene, camera);
     } else {
-      renderer.setAnimationLoop((now) => {
-        const dt = Math.min(0.05, Math.max(0.001, (now - lastTimestamp) / 1000));
-        lastTimestamp = now;
-        elapsed += dt;
-        updatePose(elapsed, dt);
-        renderer.render(scene, camera);
-      });
+      syncLoop();
     }
 
     return () => {
       renderer.setAnimationLoop(null);
+      intersectionObserver.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       themeObserver.disconnect();
       resizeObserver.disconnect();
       plateGeom.dispose();

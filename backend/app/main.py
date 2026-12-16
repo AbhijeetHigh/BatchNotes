@@ -12,6 +12,7 @@ from typing import Awaitable, Callable
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -30,7 +31,7 @@ from .auth import (
     set_firebase_user_disabled,
 )
 from .config import Settings
-from .db import Database
+from .db import Database, NOTE_LIST_COLUMNS
 from .pdf_utils import extract_pdf_text, read_upload_limited, render_markdown_pdf, validate_pdf_upload
 from .permissions import (
     ROLE_RANK_TIER,
@@ -48,7 +49,33 @@ from .permissions import (
     resolve_effective_role,
     validate_role_assignment,
 )
-from .subjects import SECTIONS, STATUS_PENDING, SUBJECTS, SUBJECT_BY_ID, get_module
+from .subjects import (
+    SECTIONS,
+    STATUS_CORRECTION,
+    STATUS_NEEDS_REVIEW,
+    STATUS_PENDING,
+    STATUS_VERIFIED,
+    SUBJECTS,
+    SUBJECT_BY_ID,
+    get_module,
+)
+
+AI_STATUS_CANONICAL = {
+    s.lower(): s
+    for s in (STATUS_PENDING, STATUS_VERIFIED, STATUS_CORRECTION, STATUS_NEEDS_REVIEW)
+}
+
+
+class _JsonGZipMiddleware(GZipMiddleware):
+    """Compress JSON responses >= minimum_size while bypassing binary PDF/download routes."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") == "http":
+            path = str(scope.get("path") or "")
+            if path.endswith(("/pdf", "/preview", "/download")):
+                await self.app(scope, receive, send)
+                return
+        await super().__call__(scope, receive, send)
 from .object_storage import delete_note_pdf, download_filename_header, huggingface_storage_enabled, read_note_pdf, store_note_pdf
 
 
@@ -248,6 +275,7 @@ def create_app(
     role_cache = RoleCache(ttl_seconds=cfg.role_cache_ttl_seconds)
 
     app = FastAPI(title="BatchNotes API", version="2.0.0")
+    app.add_middleware(_JsonGZipMiddleware, minimum_size=1000)
     app.state.database = db
     app.state.role_cache = role_cache
 
@@ -421,7 +449,7 @@ def create_app(
     app.state.require_fresh_admin = require_fresh_admin
 
     @app.get("/")
-    async def root() -> dict:
+    def root() -> dict:
         """Friendly root response so opening the Render service URL is not a 404."""
         return {
             "ok": True,
@@ -432,18 +460,8 @@ def create_app(
         }
 
     @app.get("/api/v1/health")
-    async def health() -> dict:
-        """Render health check; verify API and configured database availability."""
-        try:
-            with db.connect() as conn:
-                conn.execute("SELECT 1").fetchone()
-            cfg.data_dir.mkdir(parents=True, exist_ok=True)
-            cfg.uploads_dir.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            return JSONResponse(
-                status_code=503,
-                content={"ok": False, "service": "batchnotes-fastapi-backend", "error": "Backend storage is unavailable."},
-            )
+    def health() -> dict:
+        """Render warm-up & liveness check without hitting the database."""
         return {
             "ok": True,
             "service": "batchnotes-fastapi-backend",
@@ -454,11 +472,11 @@ def create_app(
         }
 
     @app.get("/api/v1/subjects")
-    async def list_subjects() -> dict:
+    def list_subjects() -> dict:
         return {"ok": True, "subjects": SUBJECTS}
 
     @app.get("/api/v1/public-config")
-    async def get_public_config() -> dict:
+    def get_public_config() -> dict:
         """Public non-sensitive site config; never exposes admin UIDs or admin emails."""
         return {
             "ok": True,
@@ -468,7 +486,7 @@ def create_app(
         }
 
     @app.get("/api/v1/ai/status")
-    async def ai_status() -> dict:
+    def ai_status() -> dict:
         return {
             "ok": True,
             "liveAiConfigured": cfg.has_live_ai_key,
@@ -477,7 +495,7 @@ def create_app(
         }
 
     @app.get("/api/v1/auth/me")
-    async def get_me(user: dict = Depends(require_user)) -> dict:
+    def get_me(user: dict = Depends(require_user)) -> dict:
         return {
             "ok": True,
             "user": user,
@@ -488,7 +506,7 @@ def create_app(
         }
 
     @app.get("/api/v1/admin/me")
-    async def get_admin_me(request: Request) -> dict:
+    def get_admin_me(request: Request) -> dict:
         _claims, user, _raw_token = _authenticate_request(request, auto_provision_teacher=False)
         return {
             "ok": True,
@@ -500,12 +518,12 @@ def create_app(
         }
 
     @app.get("/api/v1/admin/status")
-    async def get_admin_status(admin_user: dict = Depends(require_admin)) -> dict:
+    def get_admin_status(admin_user: dict = Depends(require_admin)) -> dict:
         authorize(admin_user, "admin:access")
         return {"ok": True, "is_admin": True, "adminUid": admin_user["id"], "role": admin_user["role"]}
 
     @app.get("/api/v1/admin/stats")
-    async def get_admin_stats(admin_user: dict = Depends(require_admin)) -> dict:
+    def get_admin_stats(admin_user: dict = Depends(require_admin)) -> dict:
         authorize(admin_user, "stats:view")
         now_mono = time.monotonic()
         with admin_stats_lock:
@@ -536,7 +554,7 @@ def create_app(
         }
 
     @app.post("/api/v1/auth/age-consent")
-    async def accept_age_consent(body: AgeConsentBody, user: dict = Depends(require_user)) -> dict:
+    def accept_age_consent(body: AgeConsentBody, user: dict = Depends(require_user)) -> dict:
         if not body.ageConfirmed:
             raise HTTPException(
                 status_code=400,
@@ -612,7 +630,7 @@ def create_app(
         }
 
     @app.put("/api/v1/auth/me")
-    async def put_me(body: ProfileUpdateBody, user: dict = Depends(require_user)) -> dict:
+    def put_me(body: ProfileUpdateBody, user: dict = Depends(require_user)) -> dict:
         if user.get("role") in ("faculty", "super_admin") or user.get("skipProfileCompletion"):
             raise HTTPException(status_code=403, detail="Faculty and super admin accounts do not use student profile registration.")
         clean_name = user["fullName"].strip()
@@ -903,7 +921,7 @@ def create_app(
         return await _execute_account_deletion(uid, raw_token=raw_token)
 
     @app.get("/api/v1/admin/users")
-    async def admin_list_users(
+    def admin_list_users(
         q: str = Query(default=""),
         status: str = Query(default="all"),
         page: int = Query(default=1, ge=1),
@@ -974,7 +992,7 @@ def create_app(
         }
 
     @app.get("/api/v1/admin/users/{user_id}")
-    async def admin_get_user_detail(
+    def admin_get_user_detail(
         user_id: str,
         admin_user: dict = Depends(require_admin),
     ) -> dict:
@@ -1153,7 +1171,7 @@ def create_app(
         )
 
     @app.get("/api/v1/faculty/students")
-    async def faculty_list_students(
+    def faculty_list_students(
         q: str = Query(default=""),
         section: str = Query(default=""),
         page: int = Query(default=1, ge=1),
@@ -1244,7 +1262,7 @@ def create_app(
         }
 
     @app.post("/api/v1/faculty/users/{user_id}/flag", status_code=201)
-    async def faculty_flag_user(
+    def faculty_flag_user(
         user_id: str,
         body: FlagUserBody,
         user: dict = Depends(require_confirmed_user),
@@ -1300,7 +1318,7 @@ def create_app(
         return {"ok": True, "flag": db.user_flag_row_to_dict(created)}
 
     @app.get("/api/v1/admin/user-flags")
-    async def admin_list_user_flags(
+    def admin_list_user_flags(
         status: str = Query(default="open"),
         admin_user: dict = Depends(require_admin),
     ) -> dict:
@@ -1335,7 +1353,7 @@ def create_app(
         return {"ok": True, "items": items}
 
     @app.post("/api/v1/admin/user-flags/{flag_id}/resolve")
-    async def admin_resolve_user_flag(
+    def admin_resolve_user_flag(
         flag_id: str,
         body: ResolveUserFlagBody,
         admin_user: dict = Depends(require_admin),
@@ -1373,7 +1391,7 @@ def create_app(
         return {"ok": True, "flag": db.user_flag_row_to_dict(updated)}
 
     @app.get("/api/v1/admin/roles")
-    async def admin_list_roles(
+    def admin_list_roles(
         includeInactive: bool = Query(default=False),
         admin_user: dict = Depends(require_admin),
     ) -> dict:
@@ -1418,7 +1436,7 @@ def create_app(
         return {"ok": True, "items": items}
 
     @app.get("/api/v1/admin/roles/candidates")
-    async def admin_search_role_candidates(
+    def admin_search_role_candidates(
         q: str = Query(default=""),
         admin_user: dict = Depends(require_admin),
     ) -> dict:
@@ -1493,7 +1511,7 @@ def create_app(
         return {"ok": True, "items": items}
 
     @app.post("/api/v1/admin/roles/grant")
-    async def admin_grant_role(
+    def admin_grant_role(
         body: RoleGrantBody,
         admin_user: dict = Depends(require_fresh_admin),
     ) -> dict:
@@ -1553,7 +1571,7 @@ def create_app(
         return {"ok": True, "role": db.user_role_row_to_dict(created)}
 
     @app.post("/api/v1/admin/roles/revoke")
-    async def admin_revoke_role(
+    def admin_revoke_role(
         body: RoleRevokeBody,
         admin_user: dict = Depends(require_fresh_admin),
     ) -> dict:
@@ -1603,7 +1621,7 @@ def create_app(
         return {"ok": True, "revoked": True, "userId": target_uid}
 
     @app.get("/api/v1/admin/audit")
-    async def admin_list_audit_log(
+    def admin_list_audit_log(
         page: int = Query(default=1, ge=1),
         limit: int = Query(default=25, ge=1, le=100),
         action: str = Query(default=""),
@@ -1651,11 +1669,11 @@ def create_app(
         }
 
     @app.get("/api/v1/notes/stats")
-    async def note_stats(user: dict = Depends(require_confirmed_user)) -> dict:
+    def note_stats(user: dict = Depends(require_confirmed_user)) -> dict:
         return {"ok": True, "stats": db.get_stats(user["id"])}
 
     @app.get("/api/v1/notes")
-    async def list_notes(
+    def list_notes(
         query: str | None = None,
         subjectId: str | None = None,
         section: str | None = None,
@@ -1685,38 +1703,37 @@ def create_app(
             clauses.append("subject_id = ?")
             args.append(subjectId.strip().lower())
         if section and section.strip():
-            clauses.append("LOWER(contributor_section) = LOWER(?)")
-            args.append(section.strip())
+            clauses.append("contributor_section = ?")
+            args.append(section.strip().upper())
         if module > 0:
             clauses.append("module_number = ?")
             args.append(module)
         if aiStatus and aiStatus.strip():
-            clauses.append("LOWER(ai_status) = LOWER(?)")
-            args.append(aiStatus.strip())
+            raw_status = aiStatus.strip()
+            clauses.append("ai_status = ?")
+            args.append(AI_STATUS_CANONICAL.get(raw_status.lower(), raw_status))
         if contributorId and contributorId.strip():
             clauses.append("contributor_id = ?")
             args.append(contributorId.strip())
 
         clean_q = (query or "").strip().lower()
         if clean_q:
-            escaped_q = clean_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            like = f"%{escaped_q}%"
-            search_cols = [
-                "topic",
-                "subject_name",
-                "module_title",
-                "description",
-                "file_name",
-                "contributor_student_id",
-                "contributor_section",
-                "source_text",
-                "extracted_pdf_text",
-            ]
-            col_exprs = [f"LOWER({col}) LIKE ? ESCAPE '\\'" for col in search_cols]
-            if cfg.show_faculty_name:
-                col_exprs.append("(uploaded_as_role = 'faculty' AND LOWER(contributor_name) LIKE ? ESCAPE '\\')")
-            clauses.append("(" + " OR ".join(col_exprs) + ")")
-            args.extend([like] * len(col_exprs))
+            tokens = re.findall(r"[\w]+", clean_q)
+            if not tokens:
+                clauses.append("1 = 0")
+            elif db.backend == "postgres":
+                clauses.append("search_tsv @@ plainto_tsquery('simple', ?)")
+                args.append(" ".join(tokens))
+            else:
+                fts_cols = (
+                    "topic subject_name module_title description file_name "
+                    "contributor_student_id contributor_section source_text extracted_pdf_text"
+                )
+                if cfg.show_faculty_name:
+                    fts_cols += " contributor_name"
+                match_terms = " ".join(f'"{tok}"*' for tok in tokens)
+                clauses.append("id IN (SELECT note_id FROM notes_fts WHERE notes_fts MATCH ?)")
+                args.append(f"{{{fts_cols}}} : {match_terms}")
 
         if sort_mode == "newest":
             order_sql = "ORDER BY created_at DESC, id DESC"
@@ -1731,7 +1748,7 @@ def create_app(
         with db.connect() as conn:
             total = int(conn.execute(f"SELECT COUNT(*) AS cnt FROM notes{where_sql}", args).fetchone()["cnt"])
             rows = conn.execute(
-                f"SELECT * FROM notes{where_sql} {order_sql} LIMIT ? OFFSET ?",
+                f"SELECT {NOTE_LIST_COLUMNS} FROM notes{where_sql} {order_sql} LIMIT ? OFFSET ?",
                 [*args, limit, offset],
             ).fetchall()
             voted_ids: set[str] = set()
@@ -1811,7 +1828,8 @@ def create_app(
         file_type = "application/pdf" if raw_ct in ("", "application/octet-stream") else (file.content_type or "application/pdf")
 
         note_id = f"note_{int(datetime.now(timezone.utc).timestamp() * 1000)}_{secrets.token_hex(2)}"
-        rel_path = store_note_pdf(
+        rel_path = await asyncio.to_thread(
+            store_note_pdf,
             cfg,
             subject["id"],
             module["number"],
@@ -1820,7 +1838,7 @@ def create_app(
             clean_name,
             raw_bytes,
         )
-        extracted = extract_pdf_text(raw_bytes)
+        extracted = await asyncio.to_thread(extract_pdf_text, raw_bytes)
         now = _now_iso()
         active_role = str(user.get("role") or "student").lower()
         uploaded_as_role = active_role if active_role in ALLOWED_UPLOAD_ROLES else "student"
@@ -1875,7 +1893,7 @@ def create_app(
         return {"ok": True, "note": _note_dict(row, include_extracted_text=True)}
 
     @app.get("/api/v1/notes/my-notices")
-    async def get_my_moderation_notices(user: dict = Depends(require_confirmed_user)) -> dict:
+    def get_my_moderation_notices(user: dict = Depends(require_confirmed_user)) -> dict:
         """Private uploader notices: neutral while pending review; shows reason & contest action once hidden/removed."""
         uid = user["id"]
         with db.connect() as conn:
@@ -1963,7 +1981,7 @@ def create_app(
         return {"ok": True, "notices": notices}
 
     @app.get("/api/v1/notes/{note_id}")
-    async def get_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
+    def get_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'", (note_id,)
@@ -1985,7 +2003,7 @@ def create_app(
         return {"ok": True, "note": note_dict}
 
     @app.post("/api/v1/notes/{note_id}/helpful")
-    async def toggle_note_helpful(
+    def toggle_note_helpful(
         note_id: str,
         user: dict = Depends(require_confirmed_user),
     ) -> dict:
@@ -2037,7 +2055,7 @@ def create_app(
         }
 
     @app.patch("/api/v1/notes/{note_id}")
-    async def update_note(note_id: str, body: NoteUpdateBody, user: dict = Depends(require_confirmed_user)) -> dict:
+    def update_note(note_id: str, body: NoteUpdateBody, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'", (note_id,)
@@ -2098,7 +2116,7 @@ def create_app(
         return {"ok": True, "note": _note_dict(updated, include_extracted_text=True)}
 
     @app.get("/api/v1/notes/{note_id}/preview")
-    async def preview_note(
+    def preview_note(
         note_id: str,
         user: dict = Depends(require_confirmed_user),
     ) -> Response:
@@ -2128,7 +2146,7 @@ def create_app(
         )
 
     @app.delete("/api/v1/notes/{note_id}")
-    async def delete_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
+    def delete_note(note_id: str, user: dict = Depends(require_confirmed_user)) -> dict:
         with db.connect() as conn:
             row = conn.execute(
                 "SELECT * FROM notes WHERE id = ? AND visibility = 'visible'",
@@ -2157,7 +2175,7 @@ def create_app(
         return {"ok": True, "deleted": True, "id": note_id}
 
     @app.post("/api/v1/notes/{note_id}/contest", status_code=201)
-    async def contest_moderated_note(
+    def contest_moderated_note(
         note_id: str,
         body: ContestNoteBody,
         user: dict = Depends(require_confirmed_user),
@@ -2218,7 +2236,7 @@ def create_app(
         return {"ok": True, "contest": db.contest_row_to_dict(created)}
 
     @app.post("/api/v1/notes/{note_id}/report", status_code=201)
-    async def report_note(
+    def report_note(
         note_id: str,
         body: ReportNoteBody,
         user: dict = Depends(require_confirmed_user),
@@ -2696,18 +2714,18 @@ def create_app(
         return {"ok": True, "note": _note_dict(updated, include_extracted_text=False)}
 
     @app.get("/api/v1/moderation/summary")
-    async def moderation_summary(user: dict = Depends(require_confirmed_user)) -> dict:
+    def moderation_summary(user: dict = Depends(require_confirmed_user)) -> dict:
         return _compute_moderation_summary(user)
 
     @app.get("/api/v1/moderation/queue")
-    async def moderation_queue(
+    def moderation_queue(
         view: str = Query(default="open"),
         user: dict = Depends(require_confirmed_user),
     ) -> dict:
         return _build_moderation_queue(user, view)
 
     @app.get("/api/v1/moderation/notes/{note_id}/preview")
-    async def moderation_preview_note(
+    def moderation_preview_note(
         note_id: str,
         user: dict = Depends(require_confirmed_user),
     ) -> Response:
@@ -2740,7 +2758,7 @@ def create_app(
         )
 
     @app.post("/api/v1/moderation/reports/{report_id}/cr-review")
-    async def moderation_cr_review_report(
+    def moderation_cr_review_report(
         report_id: str,
         body: CrReportReviewBody,
         user: dict = Depends(require_confirmed_user),
@@ -2807,7 +2825,7 @@ def create_app(
         return {"ok": True, "report": db.report_row_to_dict(updated)}
 
     @app.post("/api/v1/moderation/reports/{report_id}/decision")
-    async def moderation_faculty_decision(
+    def moderation_faculty_decision(
         report_id: str,
         request: Request,
         body: ModerationDecisionBody,
@@ -2923,7 +2941,7 @@ def create_app(
         }
 
     @app.post("/api/v1/moderation/notes/{note_id}/moderate")
-    async def moderation_moderate_note(
+    def moderation_moderate_note(
         note_id: str,
         request: Request,
         body: ModerateNoteBody,
@@ -2937,7 +2955,7 @@ def create_app(
         return _apply_note_moderation_action(user, claims, note_id, body)
 
     @app.post("/api/v1/moderation/contests/{contest_id}/review")
-    async def moderation_review_contest(
+    def moderation_review_contest(
         contest_id: str,
         body: ContestReviewBody,
         user: dict = Depends(require_confirmed_user),
@@ -3012,14 +3030,14 @@ def create_app(
         }
 
     @app.get("/api/v1/admin/moderation")
-    async def admin_moderation_queue(
+    def admin_moderation_queue(
         view: str = Query(default="open"),
         admin_user: dict = Depends(require_admin),
     ) -> dict:
         return _build_moderation_queue(admin_user, view)
 
     @app.get("/api/v1/admin/notes/{note_id}/preview")
-    async def admin_preview_note(
+    def admin_preview_note(
         note_id: str,
         admin_user: dict = Depends(require_admin),
     ) -> Response:
@@ -3050,7 +3068,7 @@ def create_app(
         )
 
     @app.post("/api/v1/admin/notes/{note_id}/moderate")
-    async def admin_moderate_note(
+    def admin_moderate_note(
         note_id: str,
         request: Request,
         body: ModerateNoteBody,
@@ -3059,7 +3077,7 @@ def create_app(
         return _apply_note_moderation_action(admin_user, claims, note_id, body)
 
     @app.patch("/api/v1/admin/notes/{note_id}/role-label")
-    async def admin_correct_note_role_label(
+    def admin_correct_note_role_label(
         note_id: str,
         body: CorrectRoleLabelBody,
         admin_user: dict = Depends(require_admin),
@@ -3100,7 +3118,7 @@ def create_app(
         return {"ok": True, "note": _note_dict(updated, include_extracted_text=False)}
 
     @app.post("/api/v1/admin/reports/{report_id}/resolve")
-    async def admin_resolve_report(
+    def admin_resolve_report(
         report_id: str,
         body: ResolveReportBody,
         admin_user: dict = Depends(require_admin),
@@ -3163,7 +3181,7 @@ def create_app(
         return {"ok": True, "report": db.report_row_to_dict(updated)}
 
     @app.post("/api/v1/admin/notes/{note_id}/takedown")
-    async def admin_copyright_takedown(
+    def admin_copyright_takedown(
         note_id: str,
         body: TakedownNoteBody,
         admin_user: dict = Depends(require_fresh_admin),
@@ -3351,7 +3369,7 @@ def create_app(
         return {"ok": True, "deleted": True, "id": note_id}
 
     @app.post("/api/v1/moderation/notes/{note_id}/permanent-delete")
-    async def moderation_permanent_delete_note(
+    def moderation_permanent_delete_note(
         note_id: str,
         request: Request,
         body: PermanentDeleteNoteBody,
@@ -3373,7 +3391,7 @@ def create_app(
         )
 
     @app.delete("/api/v1/admin/notes/{note_id}")
-    async def admin_permanent_delete_note(
+    def admin_permanent_delete_note(
         note_id: str,
         request: Request,
         confirm: str = Query(default=""),
@@ -3558,7 +3576,7 @@ def create_app(
         return {"ok": True, **response}
 
     @app.get("/api/v1/module-documents")
-    async def list_module_documents(
+    def list_module_documents(
         subjectId: str | None = None,
         moduleNumber: int = Query(default=0),
         user: dict = Depends(require_confirmed_user),
@@ -3590,7 +3608,7 @@ def create_app(
         return {"ok": True, "documents": [db.module_document_row_to_dict(row) for row in rows]}
 
     @app.patch("/api/v1/module-documents/{document_id}")
-    async def review_module_document(
+    def review_module_document(
         document_id: str,
         body: ModuleDocumentReviewBody,
         user: dict = Depends(require_confirmed_user),

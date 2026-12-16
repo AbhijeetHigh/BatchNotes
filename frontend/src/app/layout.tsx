@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { AuthProvider } from "@/components/AuthContext";
 import { MotionRoot } from "@/components/MotionRoot";
 import { ToastProvider } from "@/components/ToastProvider";
+import { API_ORIGIN } from "@/lib/api";
 import "./globals.css";
 
 // Fonts are self-hosted (latin subset, variable weights) so the build never
@@ -45,6 +46,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${rethinkSans.variable} ${figtree.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        {API_ORIGIN && <link rel="preconnect" href={API_ORIGIN} crossOrigin="anonymous" />}
+      </head>
       <body className="min-h-screen bg-bg text-fg font-sans antialiased">
         <MotionRoot>
           <AuthProvider>

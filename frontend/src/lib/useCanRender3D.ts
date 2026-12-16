@@ -20,6 +20,14 @@ export function useCanRender3D(): boolean {
     const conn = (navigator as Navigator & { connection?: NetworkInfo }).connection;
     if (conn?.saveData || conn?.effectiveType === "2g" || conn?.effectiveType === "3g") return;
 
+    if (typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency <= 4) {
+      return;
+    }
+    const devMem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    if (typeof devMem === "number" && devMem <= 4) {
+      return;
+    }
+
     try {
       const canvas = document.createElement("canvas");
       if (!canvas.getContext("webgl2")) return;

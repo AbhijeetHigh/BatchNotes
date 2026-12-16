@@ -10,6 +10,14 @@ from typing import Iterator
 from .config import MIN_AGE
 from .subjects import SECTIONS, STATUS_CORRECTION, STATUS_NEEDS_REVIEW, STATUS_PENDING, STATUS_VERIFIED, SUBJECTS
 
+NOTE_LIST_COLUMNS = (
+    "id, subject_id, subject_code, subject_name, module_number, module_title, "
+    "topic, description, file_name, storage_rel_path, file_size_bytes, file_type, "
+    "contributor_id, contributor_name, contributor_student_id, contributor_section, "
+    "uploaded_as_role, role_tier, helpful_count, ai_status, ai_review_json, "
+    "visibility, hidden_reason, soft_deleted_at, created_at, updated_at"
+)
+
 
 class _PostgresConnection:
     """Small compatibility adapter so existing parameterized SQL works on both databases."""
@@ -120,6 +128,45 @@ class Database:
                 "CREATE INDEX IF NOT EXISTS idx_notes_newest ON notes(visibility, created_at DESC, id DESC)",
                 "CREATE INDEX IF NOT EXISTS idx_notes_helpful ON notes(visibility, helpful_count DESC, created_at DESC, id DESC)",
                 "CREATE INDEX IF NOT EXISTS idx_notes_subj_recommended ON notes(visibility, subject_id, role_tier DESC, helpful_count DESC, created_at DESC, id DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_section ON notes(visibility, contributor_section)",
+                "CREATE INDEX IF NOT EXISTS idx_notes_ai_status ON notes(visibility, ai_status)",
+                "ALTER TABLE notes ADD COLUMN IF NOT EXISTS search_tsv TSVECTOR",
+                "CREATE INDEX IF NOT EXISTS idx_notes_search_tsv ON notes USING GIN(search_tsv)",
+                """CREATE OR REPLACE FUNCTION notes_search_tsv_update() RETURNS trigger AS $$
+                BEGIN
+                    NEW.search_tsv := to_tsvector(
+                        'simple',
+                        coalesce(NEW.topic, '') || ' ' ||
+                        coalesce(NEW.subject_name, '') || ' ' ||
+                        coalesce(NEW.module_title, '') || ' ' ||
+                        coalesce(NEW.description, '') || ' ' ||
+                        coalesce(NEW.file_name, '') || ' ' ||
+                        coalesce(NEW.contributor_student_id, '') || ' ' ||
+                        coalesce(NEW.contributor_section, '') || ' ' ||
+                        coalesce(NEW.source_text, '') || ' ' ||
+                        coalesce(NEW.extracted_pdf_text, '') || ' ' ||
+                        CASE WHEN NEW.uploaded_as_role = 'faculty' THEN coalesce(NEW.contributor_name, '') ELSE '' END
+                    );
+                    RETURN NEW;
+                END
+                $$ LANGUAGE plpgsql""",
+                "DROP TRIGGER IF EXISTS trg_notes_search_tsv ON notes",
+                """CREATE TRIGGER trg_notes_search_tsv
+                   BEFORE INSERT OR UPDATE ON notes
+                   FOR EACH ROW EXECUTE FUNCTION notes_search_tsv_update()""",
+                """UPDATE notes SET search_tsv = to_tsvector(
+                    'simple',
+                    coalesce(topic, '') || ' ' ||
+                    coalesce(subject_name, '') || ' ' ||
+                    coalesce(module_title, '') || ' ' ||
+                    coalesce(description, '') || ' ' ||
+                    coalesce(file_name, '') || ' ' ||
+                    coalesce(contributor_student_id, '') || ' ' ||
+                    coalesce(contributor_section, '') || ' ' ||
+                    coalesce(source_text, '') || ' ' ||
+                    coalesce(extracted_pdf_text, '') || ' ' ||
+                    CASE WHEN uploaded_as_role = 'faculty' THEN coalesce(contributor_name, '') ELSE '' END
+                ) WHERE search_tsv IS NULL""",
                 """CREATE TABLE IF NOT EXISTS note_votes (
                     note_id TEXT NOT NULL,
                     user_id TEXT NOT NULL,
@@ -503,6 +550,60 @@ class Database:
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_notes_newest ON notes(visibility, created_at DESC, id DESC)"
                 )
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_notes_section ON notes(visibility, contributor_section)")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_notes_ai_status ON notes(visibility, ai_status)")
+                conn.executescript(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+                        note_id UNINDEXED,
+                        topic,
+                        subject_name,
+                        module_title,
+                        description,
+                        file_name,
+                        contributor_student_id,
+                        contributor_section,
+                        source_text,
+                        extracted_pdf_text,
+                        contributor_name,
+                        tokenize='unicode61'
+                    );
+                    CREATE TRIGGER IF NOT EXISTS notes_fts_ai AFTER INSERT ON notes BEGIN
+                        INSERT INTO notes_fts(
+                            note_id, topic, subject_name, module_title, description, file_name,
+                            contributor_student_id, contributor_section, source_text, extracted_pdf_text, contributor_name
+                        ) VALUES (
+                            new.id, new.topic, new.subject_name, new.module_title, new.description, new.file_name,
+                            new.contributor_student_id, new.contributor_section, new.source_text, new.extracted_pdf_text,
+                            CASE WHEN new.uploaded_as_role = 'faculty' THEN new.contributor_name ELSE '' END
+                        );
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE ON notes BEGIN
+                        DELETE FROM notes_fts WHERE note_id = old.id;
+                        INSERT INTO notes_fts(
+                            note_id, topic, subject_name, module_title, description, file_name,
+                            contributor_student_id, contributor_section, source_text, extracted_pdf_text, contributor_name
+                        ) VALUES (
+                            new.id, new.topic, new.subject_name, new.module_title, new.description, new.file_name,
+                            new.contributor_student_id, new.contributor_section, new.source_text, new.extracted_pdf_text,
+                            CASE WHEN new.uploaded_as_role = 'faculty' THEN new.contributor_name ELSE '' END
+                        );
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS notes_fts_ad AFTER DELETE ON notes BEGIN
+                        DELETE FROM notes_fts WHERE note_id = old.id;
+                    END;
+                    INSERT INTO notes_fts(
+                        note_id, topic, subject_name, module_title, description, file_name,
+                        contributor_student_id, contributor_section, source_text, extracted_pdf_text, contributor_name
+                    )
+                    SELECT
+                        id, topic, subject_name, module_title, description, file_name,
+                        contributor_student_id, contributor_section, source_text, extracted_pdf_text,
+                        CASE WHEN uploaded_as_role = 'faculty' THEN contributor_name ELSE '' END
+                    FROM notes
+                    WHERE id NOT IN (SELECT note_id FROM notes_fts);
+                    """
+                )
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_notes_helpful ON notes(visibility, helpful_count DESC, created_at DESC, id DESC)"
                 )
@@ -602,6 +703,7 @@ class Database:
         show_faculty_name: bool = False,
         user_has_voted: bool | None = None,
     ) -> dict:
+        row_keys = set(row.keys())
         has_file = bool(row["storage_rel_path"])
         uploaded_as_role = str(row["uploaded_as_role"] or "student")
         # Treat user-submitted content as potentially from minors: never expose student/CR full names,
@@ -616,7 +718,7 @@ class Database:
             "moduleTitle": row["module_title"],
             "topic": row["topic"],
             "description": row["description"],
-            "sourceText": row["source_text"],
+            "sourceText": row["source_text"] if "source_text" in row_keys else "",
             "fileName": row["file_name"],
             "fileSizeBytes": row["file_size_bytes"],
             "fileType": row["file_type"],
@@ -639,7 +741,7 @@ class Database:
         }
         if user_has_voted is not None:
             out["userHasVoted"] = bool(user_has_voted)
-        if include_extracted_text:
+        if include_extracted_text and "extracted_pdf_text" in row_keys:
             out["extractedPdfText"] = row["extracted_pdf_text"]
         return out
 
