@@ -396,12 +396,14 @@ export function HeroScene({
     let isTabVisible = !document.hidden;
     let fpsWindowStart = 0;
     let fpsFrames = 0;
-    let warmupUntil = performance.now() + 1500;
+    let lowFpsStrikes = 0;
+    let warmupUntil = performance.now() + 3000;
 
     const resetFpsWatch = (now: number) => {
       fpsWindowStart = now;
       fpsFrames = 0;
-      warmupUntil = now + 1500;
+      lowFpsStrikes = 0;
+      warmupUntil = now + 3000;
     };
 
     const tick = (now: number) => {
@@ -414,15 +416,15 @@ export function HeroScene({
         const windowMs = now - fpsWindowStart;
         if (windowMs >= 2000) {
           const avgFps = (fpsFrames * 1000) / windowMs;
-          if (avgFps < 22) {
-            try {
-              sessionStorage.setItem("batchnotes_3d_disabled", "1");
-            } catch {
-              // ignore storage errors
+          if (avgFps < 15) {
+            lowFpsStrikes += 1;
+            if (lowFpsStrikes >= 2) {
+              renderer.setAnimationLoop(null);
+              setWebglFailed(true);
+              return;
             }
-            renderer.setAnimationLoop(null);
-            setWebglFailed(true);
-            return;
+          } else {
+            lowFpsStrikes = 0;
           }
           fpsWindowStart = now;
           fpsFrames = 0;
@@ -465,6 +467,8 @@ export function HeroScene({
       applyVisualState(0.5, 1);
       renderer.render(scene, camera);
     } else {
+      applyVisualState(0, 0.016);
+      renderer.render(scene, camera);
       syncLoop();
     }
 
