@@ -69,10 +69,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     lastUidRef.current = fbUser.uid;
     const res = await fetchMe(fbUser);
     if (res.ok) {
-      setUser(res.user);
+      setUser((prev) => {
+        if (prev && prev.role !== res.user.role && typeof window !== "undefined") {
+          try {
+            window.sessionStorage.removeItem("batchnotes_mod_summary_v1");
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return res.user;
+      });
       setBackendError(null);
-      const adminRes = await fetchAdminMe(fbUser);
-      setIsAdmin(Boolean(adminRes.ok && adminRes.is_admin));
+      if (res.user.role === "super_admin") {
+        setIsAdmin(true);
+        void fetchAdminMe(fbUser).then((adminRes) => {
+          if (lastUidRef.current === fbUser.uid) {
+            setIsAdmin(Boolean(adminRes.ok && adminRes.is_admin));
+          }
+        });
+      } else {
+        setIsAdmin(false);
+      }
       return { user: res.user, error: null };
     }
     setUser(null);

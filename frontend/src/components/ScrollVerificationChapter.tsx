@@ -2,10 +2,44 @@
 
 import { motion, useMotionValueEvent, useScroll } from "motion/react";
 import { FileCheck2, Layers, ShieldCheck } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
-import { ScrollArchitectureScene } from "@/components/ScrollArchitectureScene";
 import { AnimatedHeadline } from "@/components/TypeMotion";
+import { useCanRender3D } from "@/lib/useCanRender3D";
 import { cn } from "@/lib/utils";
+
+function ScrollStageFallback() {
+  return (
+    <div
+      aria-hidden="true"
+      className="flex h-[340px] w-full flex-col justify-between rounded-2xl border border-border bg-gradient-to-br from-primary-soft/55 via-surface to-accent-soft/45 p-6 sm:h-[420px]"
+    >
+      <div className="flex items-center justify-between text-xs font-mono font-bold text-primary">
+        <span>01 · PRESERVED PDF</span>
+        <span className="rounded bg-bg px-2 py-0.5 text-fg-muted">25 MB MAX</span>
+      </div>
+      <div className="my-auto space-y-2.5">
+        <div className="h-10 rounded-xl border border-primary/25 bg-surface/90 px-4 py-2.5 text-xs font-semibold text-fg">
+          03 · Cross-Section Synthesis (CSE 1–5)
+        </div>
+        <div className="h-10 rounded-xl border border-accent/30 bg-surface/85 px-4 py-2.5 text-xs font-semibold text-fg">
+          02 · PyMuPDF Token Verification
+        </div>
+        <div className="h-10 rounded-xl border border-border-strong bg-surface/80 px-4 py-2.5 text-xs font-semibold text-fg">
+          01 · Unmodified Source PDF Vault
+        </div>
+      </div>
+      <p className="text-[11px] font-medium text-fg-muted">
+        Architectural 3-layer pipeline preview
+      </p>
+    </div>
+  );
+}
+
+const ScrollArchitectureScene = dynamic(
+  () => import("@/components/ScrollArchitectureScene").then((m) => m.ScrollArchitectureScene),
+  { ssr: false, loading: () => <ScrollStageFallback /> },
+);
 
 const PIPELINE_CHAPTERS = [
   {
@@ -45,6 +79,7 @@ interface ScrollVerificationChapterProps {
 export function ScrollVerificationChapter({ onOpenAuth }: ScrollVerificationChapterProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const [activeStage, setActiveStage] = useState(0);
+  const canRender3D = useCanRender3D();
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
@@ -82,11 +117,15 @@ export function ScrollVerificationChapter({ onOpenAuth }: ScrollVerificationChap
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] lg:items-start">
           {/* Pinned 3D Stage */}
           <div className="lg:sticky lg:top-24">
-            <ScrollArchitectureScene
-              progress={scrollYProgress}
-              activeStage={activeStage}
-              className="h-[340px] w-full sm:h-[420px]"
-            />
+            {canRender3D ? (
+              <ScrollArchitectureScene
+                progress={scrollYProgress}
+                activeStage={activeStage}
+                className="h-[340px] w-full sm:h-[420px]"
+              />
+            ) : (
+              <ScrollStageFallback />
+            )}
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
               <div className="flex gap-1.5" role="group" aria-label="Select 3D architecture layer">

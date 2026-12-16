@@ -2,6 +2,7 @@
 
 import { motion, useScroll, useSpring } from "motion/react";
 import { Check, Moon, Sun } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -9,7 +10,6 @@ import { AuthCard } from "@/components/AuthCard";
 import { useAuth } from "@/components/AuthContext";
 import { AuthModal } from "@/components/AuthModal";
 import EqualizerLoader from "@/components/EqualizerLoader";
-import { HeroScene } from "@/components/HeroScene";
 import {
   LandingSyllabusExplorer,
   LandingVerificationShowcase,
@@ -21,9 +21,51 @@ import {
   AnimatedHeadline,
   NavUnderlineLink,
 } from "@/components/TypeMotion";
+import { prewarmBackend } from "@/lib/api";
 import { firebaseInitError } from "@/lib/firebase";
 import { PROGRAMMES } from "@/lib/subjects";
+import { useCanRender3D } from "@/lib/useCanRender3D";
 import { cn } from "@/lib/utils";
+
+function HeroSceneFallback() {
+  return (
+    <div
+      aria-hidden="true"
+      className="flex h-[340px] w-full flex-col justify-between rounded-2xl border border-border bg-gradient-to-br from-primary-soft/60 via-surface to-accent-soft/50 p-6 shadow-xs sm:h-[440px] lg:h-[520px]"
+    >
+      <div className="flex items-center justify-between text-xs font-mono font-bold text-primary">
+        <span>MAKAUT 2026–27</span>
+        <span className="rounded-full bg-bg px-2.5 py-0.5 text-fg-muted">CSE 1–5 HUB</span>
+      </div>
+      <div className="my-auto space-y-3">
+        <div className="rounded-xl border border-primary/20 bg-surface/90 p-4">
+          <p className="font-mono text-[11px] font-bold text-accent">14 SYLLABUS COURSES</p>
+          <p className="mt-1 font-display text-lg font-bold text-fg">
+            Theory · Lab · Mandatory · Sessional
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 text-xs">
+          <div className="rounded-xl border border-border bg-surface/85 p-3">
+            <p className="font-mono font-bold text-primary">PDF VAULT</p>
+            <p className="mt-0.5 text-fg-muted">Originals preserved unmodified</p>
+          </div>
+          <div className="rounded-xl border border-border bg-surface/85 p-3">
+            <p className="font-mono font-bold text-accent">AI DESK</p>
+            <p className="mt-0.5 text-fg-muted">Module-wise verification</p>
+          </div>
+        </div>
+      </div>
+      <p className="text-[11px] text-fg-muted">
+        Architectural preview (interactive 3D enabled on WebGL2 devices)
+      </p>
+    </div>
+  );
+}
+
+const HeroScene = dynamic(
+  () => import("@/components/HeroScene").then((m) => m.HeroScene),
+  { ssr: false, loading: () => <HeroSceneFallback /> },
+);
 
 const HERO_FACTS = [
   { figure: "14", num: 14, suffix: "", label: "MAKAUT 2026 courses across 4 categories" },
@@ -45,6 +87,7 @@ export default function LandingPage() {
   const [dark, setDark] = useState(false);
   const [activeProgrammeIndex, setActiveProgrammeIndex] = useState<number | null>(0);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const canRender3D = useCanRender3D();
 
   // Use document-level progress here because the hero section is temporarily
   // replaced by the auth-loading screen. A target ref would be unmounted while
@@ -61,6 +104,7 @@ export default function LandingPage() {
     const isDark = saved === "dark";
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
+    prewarmBackend();
   }, []);
 
   useEffect(() => {
@@ -77,7 +121,7 @@ export default function LandingPage() {
     localStorage.setItem("batchnotes_theme", next ? "dark" : "light");
   };
 
-  if (loading || (firebaseUser && user)) {
+  if (firebaseUser && user) {
     return (
       <EqualizerLoader
         fullScreen
@@ -264,11 +308,15 @@ export default function LandingPage() {
             </div>
 
             <div className="min-w-0">
-              <HeroScene
-                activeProgrammeIndex={activeProgrammeIndex}
-                scrollProgress={pageProgress}
-                className="h-[340px] w-full sm:h-[440px] lg:h-[520px]"
-              />
+              {canRender3D ? (
+                <HeroScene
+                  activeProgrammeIndex={activeProgrammeIndex}
+                  scrollProgress={pageProgress}
+                  className="h-[340px] w-full sm:h-[440px] lg:h-[520px]"
+                />
+              ) : (
+                <HeroSceneFallback />
+              )}
             </div>
           </div>
         </section>

@@ -199,6 +199,7 @@ export function invalidateNotesCache(): void {
         keysToRemove.push(key);
       }
     }
+    keysToRemove.push("batchnotes_mod_summary_v1");
     for (const key of keysToRemove) {
       window.sessionStorage.removeItem(key);
     }
@@ -213,6 +214,7 @@ export function clearAllApiCaches(): void {
   if (typeof window !== "undefined") {
     try {
       window.sessionStorage.removeItem(SUBJECTS_STORAGE_KEY);
+      window.sessionStorage.removeItem("batchnotes_mod_summary_v1");
     } catch {
       // ignore storage errors
     }
@@ -919,14 +921,74 @@ export async function contestModeratedNote(
   });
 }
 
+const MOD_SUMMARY_STORAGE_KEY = "batchnotes_mod_summary_v1";
+const MOD_SUMMARY_TTL_MS = 60 * 1000;
+let backendPrewarmed = false;
+
+export function prewarmBackend(): void {
+  if (backendPrewarmed || typeof window === "undefined") return;
+  backendPrewarmed = true;
+  void fetch(`${API_BASE}/health`, { method: "GET" }).catch(() => {});
+}
+
 export async function fetchModerationSummary() {
-  return apiRequest<{
+  const scope = getCacheScope();
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(MOD_SUMMARY_STORAGE_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw) as {
+          scope?: string;
+          savedAt?: number;
+          data?: {
+            role: string;
+            badgeCount: number;
+            openReports: number;
+            crConfirmedCount: number;
+            openContests: number;
+          };
+        };
+        if (
+          cached?.scope === scope &&
+          cached.data &&
+          typeof cached.savedAt === "number" &&
+          Date.now() - cached.savedAt < MOD_SUMMARY_TTL_MS
+        ) {
+          return { ok: true as const, status: 200, ...cached.data };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  const res = await apiRequest<{
     role: string;
     badgeCount: number;
     openReports: number;
     crConfirmedCount: number;
     openContests: number;
   }>("/moderation/summary");
+  if (res.ok && typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(
+        MOD_SUMMARY_STORAGE_KEY,
+        JSON.stringify({
+          scope,
+          savedAt: Date.now(),
+          data: {
+            role: res.role,
+            badgeCount: res.badgeCount,
+            openReports: res.openReports,
+            crConfirmedCount: res.crConfirmedCount,
+            openContests: res.openContests,
+          },
+        }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return res;
 }
 
 export async function fetchScopedModerationQueue(
