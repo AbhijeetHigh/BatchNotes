@@ -250,10 +250,41 @@ export function ScrollArchitectureScene({
 
     let isInViewport = true;
     let isTabVisible = !document.hidden;
+    let fpsWindowStart = 0;
+    let fpsFrames = 0;
+    let warmupUntil = performance.now() + 1500;
+
+    const resetFpsWatch = (now: number) => {
+      fpsWindowStart = now;
+      fpsFrames = 0;
+      warmupUntil = now + 1500;
+    };
 
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTimestamp) / 1000));
       lastTimestamp = now;
+
+      if (now >= warmupUntil) {
+        if (fpsWindowStart === 0) fpsWindowStart = now;
+        fpsFrames += 1;
+        const windowMs = now - fpsWindowStart;
+        if (windowMs >= 2000) {
+          const avgFps = (fpsFrames * 1000) / windowMs;
+          if (avgFps < 22) {
+            try {
+              sessionStorage.setItem("batchnotes_3d_disabled", "1");
+            } catch {
+              // ignore storage errors
+            }
+            renderer.setAnimationLoop(null);
+            setWebglFailed(true);
+            return;
+          }
+          fpsWindowStart = now;
+          fpsFrames = 0;
+        }
+      }
+
       elapsed += dt;
       updatePose(elapsed, dt);
       renderer.render(scene, camera);
@@ -262,7 +293,9 @@ export function ScrollArchitectureScene({
     const syncLoop = () => {
       if (prefersReducedMotion) return;
       if (isInViewport && isTabVisible) {
-        lastTimestamp = performance.now();
+        const now = performance.now();
+        lastTimestamp = now;
+        resetFpsWatch(now);
         renderer.setAnimationLoop(tick);
       } else {
         renderer.setAnimationLoop(null);
