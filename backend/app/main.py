@@ -12,6 +12,7 @@ from typing import Awaitable, Callable
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -30,7 +31,7 @@ from .auth import (
     set_firebase_user_disabled,
 )
 from .config import Settings
-from .db import Database
+from .db import Database, NOTE_LIST_COLUMNS
 from .pdf_utils import extract_pdf_text, read_upload_limited, render_markdown_pdf, validate_pdf_upload
 from .permissions import (
     ROLE_RANK_TIER,
@@ -48,7 +49,33 @@ from .permissions import (
     resolve_effective_role,
     validate_role_assignment,
 )
-from .subjects import SECTIONS, STATUS_PENDING, SUBJECTS, SUBJECT_BY_ID, get_module
+from .subjects import (
+    SECTIONS,
+    STATUS_CORRECTION,
+    STATUS_NEEDS_REVIEW,
+    STATUS_PENDING,
+    STATUS_VERIFIED,
+    SUBJECTS,
+    SUBJECT_BY_ID,
+    get_module,
+)
+
+AI_STATUS_CANONICAL = {
+    s.lower(): s
+    for s in (STATUS_PENDING, STATUS_VERIFIED, STATUS_CORRECTION, STATUS_NEEDS_REVIEW)
+}
+
+
+class _JsonGZipMiddleware(GZipMiddleware):
+    """Compress JSON responses >= minimum_size while bypassing binary PDF/download routes."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") == "http":
+            path = str(scope.get("path") or "")
+            if path.endswith(("/pdf", "/preview", "/download")):
+                await self.app(scope, receive, send)
+                return
+        await super().__call__(scope, receive, send)
 from .object_storage import delete_note_pdf, download_filename_header, huggingface_storage_enabled, read_note_pdf, store_note_pdf
 
 
@@ -248,6 +275,7 @@ def create_app(
     role_cache = RoleCache(ttl_seconds=cfg.role_cache_ttl_seconds)
 
     app = FastAPI(title="BatchNotes API", version="2.0.0")
+    app.add_middleware(_JsonGZipMiddleware, minimum_size=1000)
     app.state.database = db
     app.state.role_cache = role_cache
 
@@ -1675,38 +1703,37 @@ def create_app(
             clauses.append("subject_id = ?")
             args.append(subjectId.strip().lower())
         if section and section.strip():
-            clauses.append("LOWER(contributor_section) = LOWER(?)")
-            args.append(section.strip())
+            clauses.append("contributor_section = ?")
+            args.append(section.strip().upper())
         if module > 0:
             clauses.append("module_number = ?")
             args.append(module)
         if aiStatus and aiStatus.strip():
-            clauses.append("LOWER(ai_status) = LOWER(?)")
-            args.append(aiStatus.strip())
+            raw_status = aiStatus.strip()
+            clauses.append("ai_status = ?")
+            args.append(AI_STATUS_CANONICAL.get(raw_status.lower(), raw_status))
         if contributorId and contributorId.strip():
             clauses.append("contributor_id = ?")
             args.append(contributorId.strip())
 
         clean_q = (query or "").strip().lower()
         if clean_q:
-            escaped_q = clean_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            like = f"%{escaped_q}%"
-            search_cols = [
-                "topic",
-                "subject_name",
-                "module_title",
-                "description",
-                "file_name",
-                "contributor_student_id",
-                "contributor_section",
-                "source_text",
-                "extracted_pdf_text",
-            ]
-            col_exprs = [f"LOWER({col}) LIKE ? ESCAPE '\\'" for col in search_cols]
-            if cfg.show_faculty_name:
-                col_exprs.append("(uploaded_as_role = 'faculty' AND LOWER(contributor_name) LIKE ? ESCAPE '\\')")
-            clauses.append("(" + " OR ".join(col_exprs) + ")")
-            args.extend([like] * len(col_exprs))
+            tokens = re.findall(r"[\w]+", clean_q)
+            if not tokens:
+                clauses.append("1 = 0")
+            elif db.backend == "postgres":
+                clauses.append("search_tsv @@ plainto_tsquery('simple', ?)")
+                args.append(" ".join(tokens))
+            else:
+                fts_cols = (
+                    "topic subject_name module_title description file_name "
+                    "contributor_student_id contributor_section source_text extracted_pdf_text"
+                )
+                if cfg.show_faculty_name:
+                    fts_cols += " contributor_name"
+                match_terms = " ".join(f'"{tok}"*' for tok in tokens)
+                clauses.append("id IN (SELECT note_id FROM notes_fts WHERE notes_fts MATCH ?)")
+                args.append(f"{{{fts_cols}}} : {match_terms}")
 
         if sort_mode == "newest":
             order_sql = "ORDER BY created_at DESC, id DESC"
@@ -1721,7 +1748,7 @@ def create_app(
         with db.connect() as conn:
             total = int(conn.execute(f"SELECT COUNT(*) AS cnt FROM notes{where_sql}", args).fetchone()["cnt"])
             rows = conn.execute(
-                f"SELECT * FROM notes{where_sql} {order_sql} LIMIT ? OFFSET ?",
+                f"SELECT {NOTE_LIST_COLUMNS} FROM notes{where_sql} {order_sql} LIMIT ? OFFSET ?",
                 [*args, limit, offset],
             ).fetchall()
             voted_ids: set[str] = set()
