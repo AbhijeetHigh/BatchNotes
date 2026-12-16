@@ -59,6 +59,7 @@ export function HeroScene({
   const activeProgrammeRef = useRef<number | null>(activeProgrammeIndex);
   const scrollRef = useRef(0);
   const [webglFailed, setWebglFailed] = useState(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     activeProgrammeRef.current = activeProgrammeIndex;
@@ -466,9 +467,11 @@ export function HeroScene({
     if (prefersReducedMotion) {
       applyVisualState(0.5, 1);
       renderer.render(scene, camera);
+      setReady(true);
     } else {
       applyVisualState(0, 0.016);
       renderer.render(scene, camera);
+      setReady(true);
       syncLoop();
     }
 
@@ -529,7 +532,7 @@ export function HeroScene({
       ref={containerRef}
       role="img"
       aria-label="Interactive 3D architectural model depicting four MAKAUT course folios centered around a calibrated indexing prism and ten orbital programme nodes"
-      className={`relative select-none ${className}`}
+      className={`relative select-none transition-opacity duration-300 ${ready ? "opacity-100" : "opacity-0"} ${className}`}
     />
   );
 }
