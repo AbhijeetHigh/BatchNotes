@@ -235,12 +235,15 @@ batchnotes/
 ├── start-batchnotes.bat                          # Windows one-click bootstrapper launching FastAPI (:8000) & Next.js (:3000)
 │
 ├── docs/
-│   └── AGE_POLICY_DECISION.md                    # Recorded MIN_AGE policy rationale & DPDP Act review timeline
+│   ├── AGE_POLICY_DECISION.md                    # Recorded MIN_AGE policy rationale & DPDP Act review timeline
+│   └── PERF_BASELINE.md                          # Measured frontend bundle & backend latency/GZip performance baseline
 │
 ├── backend/
+│   ├── .dockerignore                             # Excludes backend local caches, .venv, data/, and uploads/ from Docker context
 │   ├── .env.example                              # Template for Firebase, CORS, AI keys, roles, age consent, and DB/S3 config
 │   ├── pytest.ini                                # Pytest discovery settings targeting tests/
-│   ├── requirements.txt                          # Python dependencies (FastAPI, Uvicorn, PyMuPDF, PyJWT, httpx, boto3, psycopg, pytest)
+│   ├── requirements.txt                          # Runtime Python dependencies (FastAPI, Uvicorn, PyMuPDF, PyJWT, httpx, boto3, psycopg)
+│   ├── requirements-dev.txt                      # Development & test Python dependencies (pytest)
 │   ├── app/
 │   │   ├── __init__.py                           # Marks backend/app as a Python package
 │   │   ├── ai.py                                 # Async Gemini/OpenAI verification & module synthesis + heuristic fallback
@@ -270,7 +273,9 @@ batchnotes/
 │   │   ├── test_admin_users_audit.py             # Admin user list, detail PII audit logging, suspend & delete
 │   │   ├── test_age_consent.py                   # MIN_AGE gating, re-consent on age bump, and legacy SQLite migration
 │   │   ├── test_env_roles.py                     # Env role allowlists & domain rules (@tint.edu.in / @tict.edu.in)
+│   │   ├── test_improvements.py                  # Nullable int student_id lock, Firebase delete retry, auth rate limits & stats cache
 │   │   ├── test_note_moderation_phase4.py        # Soft-delete cooling-off period and permanent delete confirmation tests
+│   │   ├── test_notes_perf_fts_gzip.py           # FTS5/tsvector search, slim list columns, and GZip compression tests
 │   │   ├── test_report_flow.py                   # Student -> CR -> Faculty report lifecycle and contest flow
 │   │   ├── test_roles_permissions.py             # Parametrized role x action x scope RBAC matrix and RoleCache invalidation
 │   │   ├── test_roles_ui_phase6.py               # Super-admin role grant/revoke/expiry endpoints and candidate search
@@ -352,6 +357,7 @@ batchnotes/
             ├── api.ts                            # Typed fetch/XHR API client with Firebase Bearer tokens, 401 refresh retry, downloads
             ├── firebase.ts                       # Modular Firebase Web App & Auth initialization + friendly auth error mapper
             ├── subjects.ts                       # Shared TypeScript interfaces & 14-course fallback catalog
+            ├── useCanRender3D.ts                 # Capability gate & post-paint WebGL check for landing 3D scenes
             └── utils.ts                          # Classname merge helper, byte/date formatters, and Blob file download helper
 ```
 
@@ -379,6 +385,7 @@ batchnotes/
 | `CONTACT_EMAIL` | _(unset)_ | Public maintainer contact email(s) exposed via `/api/v1/public-config` |
 | `SHOW_FACULTY_NAME` | `false` | Controls whether faculty uploader names appear alongside `RoleBadge` |
 | `HARD_DELETE_COOLOFF_HOURS` | `24` | Waiting period after soft-hide before permanent note deletion (non-copyright) |
+| `AUTH_RATE_LIMIT` / `UPLOAD_RATE_LIMIT` / `AI_RATE_LIMIT` | `30` / `20` / `15` | Per-60s sliding-window rate limits for auth, note uploads, and AI endpoints |
 | `BATCHNOTES_BACKEND_DIR` | `./backend` | Overrides root directory used for SQLite `data/` and local `uploads/` |
 | `HF_S3_*` (`ENDPOINT`, `BUCKET`, `REGION`, `ACCESS_KEY`, `SECRET_KEY`) | _(unset)_ | Optional Hugging Face S3-compatible bucket config for PDF storage |
 
